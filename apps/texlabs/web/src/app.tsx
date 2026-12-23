@@ -1,4 +1,4 @@
-import { AuthGate, AuthProvider, createMemoryAuthClient, deskPathForRole, GlobalLoader, useAuth } from "@codexsun/ui/web";
+import { AuthGate, AuthProvider, createServerAuthClient, deskPathForRole, GlobalLoader, useAuth } from "@codexsun/ui/web";
 import { lazy, Suspense, useEffect } from "react";
 import { brand } from "./brand.ts";
 import { adminDesk } from "./desks/admin/menu.ts";
@@ -7,9 +7,9 @@ import type { DeskConfig } from "./desks/types.ts";
 import { userDesk } from "./desks/user/menu.ts";
 import { navigate, usePath } from "./navigation.ts";
 
-// Frontend only for now: dev accounts sa@sa.test, admin@admin.test, user@user.test (password "password").
-// Replace with a client that calls this app's server once auth is approved.
-const authClient = createMemoryAuthClient();
+// Real sign-in against this app's server (@codexsun/platform). Session = httpOnly cookie.
+// Dev desk logins come from .env (SA_/ADMIN_/USER_EMAIL and _PASSWORD).
+const authClient = createServerAuthClient();
 
 // Split by area: a visitor downloads only the public site; desks load when someone opens them.
 const Site = lazy(() => import("./site/site.tsx").then((module) => ({ default: module.Site })));

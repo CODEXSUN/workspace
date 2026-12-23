@@ -1,4 +1,5 @@
-import { existsSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -58,13 +59,27 @@ async function template(path: string, values: Record<string, string | number>) {
   return render(await readFile(join(templateRoot, path), "utf8"), values);
 }
 
-async function writePlan(plan: Map<string, string>, dryRun: boolean, force: boolean) {
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Writes the plan. With a manifest (apps/<app>/.cx/generated.json) --force only replaces files that are still exactly
+ * what cx last wrote; files someone edited are kept and listed. Files with the cx marker are always regenerated.
+ */
+async function writePlan(plan: Map<string, string>, dryRun: boolean, force: boolean, manifestPath?: string) {
   const conflicts: string[] = [];
+  const kept: string[] = [];
   const changes: Array<{ path: string; content: string }> = [];
+  const manifest: Record<string, string> = manifestPath && existsSync(manifestPath)
+    ? (JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, string>)
+    : {};
+  const key = (path: string) => relative(root, path).replaceAll("\\", "/");
   for (const [path, content] of plan) {
     const exists = existsSync(path);
     const current = exists ? await readFile(path, "utf8") : undefined;
-    if (current === content) continue;
+    if (current === content) {
+      if (manifestPath) manifest[key(path)] = hash(content);
+      continue;
+    }
     const generatedManifest = path.endsWith("cx.app.json") && (() => {
       try {
         const value = JSON.parse(current ?? "") as Partial<AppConfig> & { generatedBy?: string };
@@ -73,13 +88,22 @@ async function writePlan(plan: Map<string, string>, dryRun: boolean, force: bool
         return false;
       }
     })();
-    if (exists && !force && !current?.includes(marker) && !generatedManifest) {
+    const replaceable = current?.includes(marker) || generatedManifest;
+    if (exists && !force && !replaceable) {
       conflicts.push(`${relative(root, path)} already exists; use --force to replace it`);
       continue;
+    }
+    if (exists && force && !replaceable && manifestPath) {
+      const unedited = manifest[key(path)] !== undefined && manifest[key(path)] === hash(current ?? "");
+      if (!unedited) {
+        kept.push(relative(root, path));
+        continue;
+      }
     }
     changes.push({ path, content });
   }
   if (conflicts.length) fail(conflicts.join("\n"));
+  if (kept.length) console.log(`kept (edited in the app, not replaced):\n  ${kept.join("\n  ")}`);
   if (dryRun) {
     console.log(changes.length ? changes.map(({ path }) => `would write ${relative(root, path)}`).join("\n") : "No changes.");
     return;
@@ -87,7 +111,12 @@ async function writePlan(plan: Map<string, string>, dryRun: boolean, force: bool
   for (const { path, content } of changes) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, content, "utf8");
+    if (manifestPath) manifest[key(path)] = hash(content);
     console.log(`wrote ${relative(root, path)}`);
+  }
+  if (manifestPath) {
+    await mkdir(dirname(manifestPath), { recursive: true });
+    await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, "utf8");
   }
   if (!changes.length) console.log("No changes.");
 }
@@ -109,9 +138,47 @@ function logoPlan(appSlug: string, logoFolder: string | undefined) {
   };
 }
 
+// Ports browsers refuse (Chrome/Firefox unsafe list above 1023) and ports Windows keeps for itself.
+const BLOCKED_PORTS = new Set([1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080]);
+const RESERVED_PORTS: Record<number, string> = {
+  3400: "cxserver",
+  3401: "cxserver web:dev",
+  4599: "dootz app-server",
+  5000: "coditz web",
+  5020: "uiux gallery",
+  5040: "Windows Connected Devices service",
+  5500: "coditz api",
+};
+
+/** Port must be a whole number 1024–65535, not browser-blocked, not reserved, and not used by another app (or its port+1). */
+function validatePort(appSlug: string, port: number) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) fail(`Port must be a whole number from 1024 to 65535 (got ${port}).`);
+  if (BLOCKED_PORTS.has(port) || BLOCKED_PORTS.has(port + 1)) fail(`Port ${port} (or ${port + 1} for web:dev) is blocked by browsers. Pick another.`);
+  for (const p of [port, port + 1]) if (RESERVED_PORTS[p]) fail(`Port ${p} is used by ${RESERVED_PORTS[p]}. Pick another.`);
+  const appsDir = join(root, "apps");
+  for (const other of existsSync(appsDir) ? readdirSync(appsDir) : []) {
+    if (other === appSlug) continue;
+    const config = join(appsDir, other, "cx.app.json");
+    if (!existsSync(config)) continue;
+    const used = (JSON.parse(readFileSync(config, "utf8")) as { port?: number }).port;
+    if (used !== undefined && Math.abs(used - port) <= 1) fail(`Port ${port} clashes with app ${other} (port ${used}, web:dev ${used + 1}). Next free: ${nextFreePort()}.`);
+  }
+}
+
+function nextFreePort() {
+  const used = new Set<number>(Object.keys(RESERVED_PORTS).map(Number));
+  const appsDir = join(root, "apps");
+  for (const other of existsSync(appsDir) ? readdirSync(appsDir) : []) {
+    const config = join(appsDir, other, "cx.app.json");
+    if (existsSync(config)) used.add((JSON.parse(readFileSync(config, "utf8")) as { port: number }).port);
+  }
+  for (let port = 5080; port < 6000; port += 10) if (![port, port + 1].some((p) => used.has(p) || BLOCKED_PORTS.has(p))) return port;
+  return 0;
+}
+
 async function makeApp(name: string, options: { port: number; dryRun: boolean; force: boolean; logo?: string }) {
   const appSlug = slug(name);
-  if (options.port < 1 || options.port > 65535) fail("Port must be between 1 and 65535.");
+  validatePort(appSlug, options.port);
   const appRoot = join(root, "apps", appSlug);
   const values = {
     APP_NAME: title(appSlug),
@@ -124,13 +191,9 @@ async function makeApp(name: string, options: { port: number; dryRun: boolean; f
     CHANGELOG_ENTRY: "Created from the Codexsun app generator.",
   };
   const plan = new Map<string, string>();
-  for (const file of await walk(join(root, "templates/app"))) {
-    const path = relative(join(root, "templates/app"), file);
-    if (path.endsWith("_template.md")) continue;
-    plan.set(join(appRoot, path), render(await readFile(file, "utf8"), values));
-  }
   for (const file of await walk(join(templateRoot, "app"))) {
     const path = relative(join(templateRoot, "app"), file);
+    if (path.endsWith("_template.md")) continue;
     const posix = path.replaceAll("\\", "/");
     // Files the app owns after creation are never overwritten: generated routes and the quotes list.
     const owned = ["web/src/generated/routes.tsx", "web/src/data/quotes.json"];
@@ -163,7 +226,7 @@ async function makeApp(name: string, options: { port: number; dryRun: boolean; f
   const workspacePath = join(root, "pnpm-workspace.yaml");
   const workspace = await readFile(workspacePath, "utf8");
   if (!/^\s*- apps\/\*/mu.test(workspace)) plan.set(workspacePath, `${workspace.trimEnd()}\n  - apps/*\n`);
-  await writePlan(plan, options.dryRun, options.force);
+  await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
 }
 
 function parseFields(input: string): Field[] {

@@ -1,10 +1,9 @@
 packages:
-  - packages/ui
-  - packages/framework
+  # One install for everything (shared store + one lockfile). Each app still builds and deploys on its own.
+  - packages/*
   - cxserver
-  - devkits/uiux
-  - devkits/cx
   - apps/*
+  - devkits/*
 allowBuilds:
   esbuild: true
   workerd: true

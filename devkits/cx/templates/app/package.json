@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@codexsun/framework": "workspace:*",
+    "@codexsun/platform": "workspace:*",
     "@codexsun/ui": "workspace:*",
     "lucide-react": "^1.95.0",
     "react": "^19.2.0",

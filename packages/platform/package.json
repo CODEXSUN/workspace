@@ -1,0 +1,22 @@
+{
+  "name": "@codexsun/platform",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Platform services for every codexsun app: users, sessions and sign-in (tenancy later).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@codexsun/framework": "workspace:*",
+    "@fastify/cookie": "^11.1.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.3"
+  }
+}
