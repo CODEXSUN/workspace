@@ -1,0 +1,13 @@
+packages:
+  - packages/ui
+  - packages/framework
+  - cxserver
+  - devkits/uiux
+  - devkits/cx
+  - apps/*
+allowBuilds:
+  esbuild: true
+  workerd: true
+minimumReleaseAgeExclude:
+  - '@vitejs/plugin-react@6.4.0'
+  - lucide-react@1.95.0

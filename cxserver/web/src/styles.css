@@ -1,0 +1,8 @@
+@import "@codexsun/ui/web/styles.css";
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+}

@@ -1,0 +1,28 @@
+node_modules/
+dist/
+build/
+coverage/
+.turbo/
+.vite/
+.cache/
+.temp/
+*.tsbuildinfo
+
+.env
+.env.*
+!.env.example
+
+*.log
+Thumbs.db
+desktop.ini
+
+# Nested repositories
+/mcp/
+/devkits/coditz/
+/devkits/dootz/
+/packages/ui/
+/devkits/uiux/
+
+# Worker task reports (kept in coditz, not in git)
+report*.md
+*-report.md

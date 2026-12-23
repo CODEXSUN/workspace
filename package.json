@@ -1,0 +1,32 @@
+{
+  "name": "codexsun",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=26 <27"
+  },
+  "scripts": {
+    "cx": "node --experimental-strip-types devkits/cx/src/cli.ts",
+    "ui:build": "pnpm --filter @codexsun/ui build",
+    "uiux": "pnpm --filter @codexsun/uiux dev",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "github:now": "node tools/github-helper.mjs",
+    "github:ssh-key": "node tools/github-ssh-key.mjs",
+    "version:show": "node tools/version/version.mjs show",
+    "version:bump": "node tools/version-bump.mjs",
+    "changelog:append": "node tools/version/version.mjs append",
+    "check:versions": "node tools/check-versions.mjs",
+    "test:tools": "node --test tools/version-bump.test.mjs",
+    "lint": "pnpm exec biome check .",
+    "format": "pnpm exec biome check --write .",
+    "test": "pnpm -r --if-present test",
+    "build": "pnpm -r --if-present build"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.11",
+    "@types/node": "^26.0.0",
+    "typescript": "^5.9.3"
+  }
+}

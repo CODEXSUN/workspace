@@ -1,0 +1,31 @@
+{
+  "name": "@codexsun/{{APP_SLUG}}",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "{{APP_NAME}}: standalone codexsun app (API + web on one port).",
+  "scripts": {
+    "dev": "vite build --config web/vite.config.ts && node --watch api/src/server.ts",
+    "build": "vite build --config web/vite.config.ts",
+    "start": "node api/src/server.ts",
+    "web:dev": "vite --config web/vite.config.ts",
+    "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json"
+  },
+  "dependencies": {
+    "@codexsun/framework": "workspace:*",
+    "@codexsun/ui": "workspace:*",
+    "lucide-react": "^1.95.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^26.0.0",
+    "@types/react": "^19.2.7",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.4.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.5"
+  }
+}

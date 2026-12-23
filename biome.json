@@ -1,0 +1,45 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": {
+    "includes": [
+      "packages/**",
+      "devkits/uiux/**",
+      "!devkits/uiux/dist/**",
+      "!devkits/uiux/node_modules/**",
+      "tools/**",
+      "templates/**",
+      "assist/**",
+      "package.json",
+      "pnpm-workspace.yaml",
+      "tsconfig.base.json",
+      "biome.json",
+      "README.md",
+      "AGENTS.md",
+      ".editorconfig"
+    ]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true
+    }
+  }
+}
