@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-import type { Database } from "@codexsun/framework";
-import { hashPassword } from "./passwords.ts";
+import { type Database, hashPassword, uid } from "@codexsun/framework";
 
 const DESKS = [
   { role: "sa", name: "Super Admin", email: "SA_EMAIL", password: "SA_PASSWORD" },
@@ -30,7 +28,7 @@ export async function seedDeskUsers(
     await db
       .insertInto("cx_users")
       .values({
-        uuid: randomUUID(),
+        uuid: uid(),
         email,
         name: desk.name,
         role: desk.role,

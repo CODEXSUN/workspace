@@ -1,0 +1,22 @@
+import { HttpError, type ModuleRoutes } from "@codexsun/framework";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+
+/**
+ * Extra {{ENTITY_LOWER}} routes, beyond the standard 7 (list, get, create, update, delete, history, restore).
+ * Add one only when the module needs it. Each route names its permission:
+ *   can("view")                       → the module's own permission ({{ENTITY_SLUG}}.view)
+ *   can("{{ENTITY_SLUG}}.assign-team")  → a new permission (admins get it; users only when granted)
+ *
+ * Example, a {{SINGULAR_LOWER}}'s teams (needs a teams module and a link table):
+ *
+ *   app.get(`${path}/:uuid/teams`, { preHandler: can("view"), schema: { tags: [tag], summary: "Teams of a {{SINGULAR_LOWER}}" } },
+ *     async (request) => {
+ *       const { uuid } = request.params as { uuid: string };
+ *       await service.get(uuid); // 404 when missing
+ *       return db.selectFrom("texlabs_team_members").selectAll().where("user_uuid", "=", uuid).execute();
+ *     });
+ */
+export function {{CAMEL}}Routes({ app, path, tag, service, repo, db, can, actor }: ModuleRoutes<{{MODEL_NAME}}>): void {
+  // Placeholder so the file is wired and checked; replace with your routes.
+  void [app, path, tag, service, repo, db, can, actor, HttpError];
+}

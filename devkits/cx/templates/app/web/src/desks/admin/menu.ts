@@ -1,4 +1,5 @@
-import { DatabaseIcon, UsersIcon } from "lucide-react";
+import { BoxesIcon, DatabaseIcon } from "lucide-react";
+import { entitiesForDesk } from "../../generated/routes.tsx";
 import type { DeskConfig } from "../types.ts";
 
 /** Company admin desk (/admin). */
@@ -7,7 +8,13 @@ export const adminDesk: DeskConfig = {
   title: "Admin",
   base: "/admin",
   pages: [
-    { label: "Users", path: "/users", icon: UsersIcon, section: "Company" },
+    // Modules made with: cx make module <app> <module> --desk admin
+    ...entitiesForDesk("admin").map((entity) => ({
+      label: entity.label,
+      path: `/${entity.slug}`,
+      icon: BoxesIcon,
+      section: "Company",
+    })),
     { label: "Masters", path: "/masters", icon: DatabaseIcon, section: "Company" },
   ],
 };

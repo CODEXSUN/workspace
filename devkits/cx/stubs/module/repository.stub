@@ -1,0 +1,32 @@
+import { Repository, sql } from "@codexsun/framework";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+
+/**
+ * {{ENTITY_LABEL}} queries of your own, beyond list/find/insert/update/delete. `this.db` is the database
+ * (Kysely) and `this.table` is "{{TABLE}}". Use it from the service (`this.repo`) or from routes (`service`).
+ *
+ * Example:
+ *   async countActive(): Promise<number> {
+ *     const [row] = await sql<{ n: number }>`select count(*) as n from ${sql.table(this.table)} where is_active = 1 and deleted_at is null`.execute(this.db).then((r) => r.rows);
+ *     return Number(row?.n ?? 0);
+ *   }
+ */
+export class {{COMPONENT_NAME}}Repository extends Repository<{{MODEL_NAME}}> {
+  /** Records changed since a date (newest first). Replace or add your own. */
+  async changedSince(since: string): Promise<{{MODEL_NAME}}[]> {
+    const rows = await this.db
+      .selectFrom(this.table)
+      .selectAll()
+      .where("deleted_at", "is", null)
+      .where("updated_at", ">=", since)
+      .orderBy("updated_at", "desc")
+      .execute();
+    return rows.map((row) => this.toRecord(row));
+  }
+
+  /** Raw SQL is fine too. */
+  async total(): Promise<number> {
+    const result = await sql<{ n: number }>`select count(*) as n from ${sql.table(this.table)} where deleted_at is null`.execute(this.db);
+    return Number(result.rows[0]?.n ?? 0);
+  }
+}

@@ -2,4 +2,12 @@
 
 ## 1.0.1
 
+- D034 structure: contracts/, database/, http/, module/, behaviours/, security/ (passwords moved here from platform).
+- Common columns on every table (id, 8-char uuid, is_active, created_by, updated_by, timestamps, deleted_at); `column.*` helpers; `createTable` and `extendTable` take the same column list.
+- `defineModule()`, `Repository`, `Service` (hooks, history in the same transaction, restore), `hashesPassword` behaviour, custom `routes` and `repository` options.
 - Clean rebuild from the old framework: env, database, migrations, errors, app with OpenAPI and one-port web.
+
+## 2026-12-23 — rollback + table prefix (D037)
+
+- Migrations { up, down } with batches; migrate / status / rollback [--step N] / fresh / prefix commands.
+- DB_PREFIX per app, added at runtime; history keeps plain names; db:prefix renames tables and indexes.

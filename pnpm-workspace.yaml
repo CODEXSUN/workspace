@@ -3,6 +3,8 @@ packages:
   - packages/*
   - cxserver
   - apps/*
+  # each app's contracts (shared by its api and web): @<app>/shared
+  - apps/*/shared
   # logicx-app is the logicx team's Frappe app with its own npm install; keep it out of ours
   - "!apps/logicx-app"
   - devkits/*

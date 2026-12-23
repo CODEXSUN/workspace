@@ -1,0 +1,142 @@
+import { type Database, type MigrationDb, sql } from "./connection.ts";
+
+/** One step of a migration. */
+export type MigrationStep = (db: MigrationDb) => Promise<void>;
+
+/**
+ * A migration: `up` makes the change, `down` undoes it (Laravel style). A plain function is an `up` with no way
+ * back: it runs, but `rollback` refuses to pass it. Never edit a migration after it has run; add a new one.
+ */
+export type Migration = MigrationStep | { up: MigrationStep; down?: MigrationStep };
+
+/** One line of `migrate:status`. */
+export type MigrationState = {
+  name: string;
+  ran: boolean;
+  batch: number | null;
+  reversible: boolean;
+  known: boolean;
+};
+
+const upOf = (migration: Migration): MigrationStep =>
+  typeof migration === "function" ? migration : migration.up;
+const downOf = (migration: Migration | undefined): MigrationStep | undefined =>
+  migration && typeof migration !== "function" ? migration.down : undefined;
+
+/** cx_migrations: which migration ran, in which batch (one batch per run), and when. */
+async function ensureLedger(db: Database): Promise<void> {
+  await db.schema
+    .createTable("cx_migrations")
+    .ifNotExists()
+    .addColumn("name", "varchar(190)", (column) => column.primaryKey())
+    .addColumn("batch", "integer", (column) => column.notNull().defaultTo(1))
+    .addColumn("ran_at", "timestamp", (column) =>
+      column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
+    )
+    .execute();
+  // Ledgers made before batches existed: add the column (everything so far counts as batch 1).
+  const ledger = (await db.introspection.getTables()).find(
+    (table) => table.name === "cx_migrations",
+  );
+  if (ledger && !ledger.columns.some((column) => column.name === "batch"))
+    await db.schema
+      .alterTable("cx_migrations")
+      .addColumn("batch", "integer", (column) => column.notNull().defaultTo(1))
+      .execute();
+}
+
+async function ledgerRows(db: Database) {
+  const rows = await db.selectFrom("cx_migrations").select(["name", "batch"]).execute();
+  return rows.map((row) => ({ name: String(row.name), batch: Number(row.batch) }));
+}
+
+/** Runs every pending migration in name order (NNN_name), all in one new batch. Returns the names that ran. */
+export async function runMigrations(
+  db: Database,
+  migrations: Record<string, Migration>,
+): Promise<string[]> {
+  await ensureLedger(db);
+  const rows = await ledgerRows(db);
+  const applied = new Set(rows.map((row) => row.name));
+  const batch = Math.max(0, ...rows.map((row) => row.batch)) + 1;
+  const ran: string[] = [];
+  for (const name of Object.keys(migrations).sort()) {
+    const migration = migrations[name];
+    if (applied.has(name) || !migration) continue;
+    // Note: MariaDB commits table changes (CREATE/ALTER) at once; the transaction keeps data steps together.
+    await db.transaction().execute(async (trx) => {
+      await upOf(migration)(trx);
+      await trx.insertInto("cx_migrations").values({ name, batch }).execute();
+    });
+    ran.push(name);
+  }
+  return ran;
+}
+
+/** Every migration: known ones (pending or ran) and any the ledger has that the code no longer lists. */
+export async function migrationStatus(
+  db: Database,
+  migrations: Record<string, Migration>,
+): Promise<MigrationState[]> {
+  await ensureLedger(db);
+  const rows = new Map((await ledgerRows(db)).map((row) => [row.name, row.batch]));
+  const names = [...new Set([...Object.keys(migrations), ...rows.keys()])].sort();
+  return names.map((name) => ({
+    name,
+    ran: rows.has(name),
+    batch: rows.get(name) ?? null,
+    reversible: Boolean(downOf(migrations[name])),
+    known: name in migrations,
+  }));
+}
+
+/**
+ * Undoes the last batch, or the last `step` migrations, newest first. Checks first that every one has a `down`;
+ * if any has not, nothing is undone. Returns the names that were rolled back.
+ */
+export async function rollbackMigrations(
+  db: Database,
+  migrations: Record<string, Migration>,
+  options: { step?: number } = {},
+): Promise<string[]> {
+  await ensureLedger(db);
+  const rows = (await ledgerRows(db)).sort(
+    (a, b) => b.batch - a.batch || b.name.localeCompare(a.name),
+  );
+  if (!rows.length) return [];
+  const lastBatch = rows[0]?.batch;
+  const targets = options.step
+    ? rows.slice(0, options.step)
+    : rows.filter((row) => row.batch === lastBatch);
+  const blocked = targets.filter((row) => !downOf(migrations[row.name])).map((row) => row.name);
+  if (blocked.length)
+    throw new Error(`Cannot roll back (no down step): ${blocked.join(", ")}. Nothing was undone.`);
+  const done: string[] = [];
+  for (const { name } of targets) {
+    await db.transaction().execute(async (trx) => {
+      await (downOf(migrations[name]) as MigrationStep)(trx);
+      await trx.deleteFrom("cx_migrations").where("name", "=", name).execute();
+    });
+    done.push(name);
+  }
+  return done;
+}
+
+/** Development only: drops every table of this database, then runs all migrations again (one batch). */
+export async function freshDatabase(
+  db: Database,
+  migrations: Record<string, Migration>,
+): Promise<string[]> {
+  const tables = await db.introspection.getTables();
+  // One connection for all drops: the foreign-key switch is per connection.
+  await db.connection().execute(async (connection) => {
+    await sql`SET FOREIGN_KEY_CHECKS = 0`.execute(connection);
+    try {
+      for (const table of tables)
+        await connection.schema.dropTable(table.name).ifExists().execute();
+    } finally {
+      await sql`SET FOREIGN_KEY_CHECKS = 1`.execute(connection);
+    }
+  });
+  return runMigrations(db, migrations);
+}

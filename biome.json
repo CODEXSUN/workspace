@@ -27,6 +27,8 @@
       "!cxserver/stacks",
       "!cxserver/tools",
       "!cxserver/cxserver",
+      "!**/*.svg",
+      "!cxserver/cxserver",
       "!cxserver/CHANGELOG.md"
     ]
   },

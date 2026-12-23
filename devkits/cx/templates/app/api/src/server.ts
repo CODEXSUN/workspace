@@ -1,14 +1,13 @@
-import { type Database, type FastifyInstance, startServer } from "@codexsun/framework";
-import { platformMigrations, registerPlatform } from "@codexsun/platform";
-import { appMigrations, registerModules } from "./modules/index.ts";
+import { appRoot, type Database, type FastifyInstance, startServer } from "@codexsun/framework";
+import { registerPlatform } from "@codexsun/platform";
+import { migrations } from "./migrations.ts";
+import { appModules } from "./modules/index.ts";
 
-// One port for API + web. Platform: sign-in (/api/auth/*) and desk users from .env.
-// Modules (pnpm cx make module) are listed in ./modules/index.ts.
+// One port for API + web. The platform gives sign-in (/api/auth/*), desk users from .env, roles and
+// permissions, and the history of every record (/api/activity). Modules (pnpm cx make module) are listed in
+// ./modules/index.ts. Pending migrations run at start; roll back with `pnpm db rollback`.
 await startServer({
-  root: new URL("../../", import.meta.url),
-  migrations: { ...platformMigrations, ...appMigrations },
-  register: async (app: FastifyInstance, db: Database) => {
-    await registerPlatform(app, db);
-    await registerModules(app, db);
-  },
+  root: appRoot(import.meta.url),
+  migrations,
+  register: (app: FastifyInstance, db: Database) => registerPlatform(app, db, appModules),
 });

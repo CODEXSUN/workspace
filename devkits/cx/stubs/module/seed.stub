@@ -1,0 +1,18 @@
+import type { Migration } from "@codexsun/framework";
+import type { {{MODEL_NAME}}Input } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { {{CAMEL}}Module } from "./{{ENTITY_SLUG}}.module.ts";
+
+/** Sample {{ENTITY_LOWER}} for development. Edit freely; add as many rows as you like. */
+export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
+{{SEED_ROWS}}
+];
+
+/**
+ * Runs once per database, in development only (never in production). Goes through the module's service, so the
+ * same rules apply (e.g. passwords are hashed). Rows that clash with existing data are skipped. On rollback the
+ * sample rows simply go with their table, so down has nothing to do.
+ */
+export const {{CAMEL}}Seed: Migration = {
+  up: (db) => {{CAMEL}}Module.seed(db, {{CAMEL}}Samples),
+  down: async () => {},
+};

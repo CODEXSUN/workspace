@@ -1,0 +1,8 @@
+import { resourceClient } from "@codexsun/contracts";
+import { {{CAMEL}}Path, type {{MODEL_NAME}}, type {{MODEL_NAME}}Input } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+
+export { ApiError } from "@codexsun/contracts";
+export type { {{MODEL_NAME}}, {{MODEL_NAME}}Input };
+
+/** /api/{{ENTITY_SLUG}}: list, get, create, update, remove, history, restore (typed from the shared contract). */
+export const {{CAMEL}}Api = resourceClient<{{MODEL_NAME}}, {{MODEL_NAME}}Input>({{CAMEL}}Path);

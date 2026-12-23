@@ -8,7 +8,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
@@ -19,7 +20,8 @@
     "kysely": "^0.29.10",
     "mysql2": "^3.27.0",
     "zod": "^4.6.7",
-    "@fastify/compress": "^9.4.2"
+    "@fastify/compress": "^9.4.2",
+    "@codexsun/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

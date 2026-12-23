@@ -10,8 +10,8 @@ declare module "fastify" {
 }
 
 /**
- * Route guard: 401 when signed out, 403 when the role is not allowed. Use as a preHandler:
- * `registerCrudRoutes(app, { …, guard: requireUser(db) })` or `requireUser(db, ["admin", "sa"])`.
+ * Low-level guard by role, for a route outside any module (module routes use permissions via `can()` instead):
+ * `preHandler: requireUser(db)` (signed in) or `requireUser(db, ["admin", "sa"])`. 401 signed out, 403 wrong role.
  * The browser hides desks by role too, but only this server check is the real boundary.
  */
 export function requireUser(db: Database, roles?: readonly string[]) {

@@ -1,0 +1,14 @@
+import { Service } from "@codexsun/framework";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+
+/**
+ * {{ENTITY_LABEL}} rules. The base already checks the input, saves, keeps the history and handles restore.
+ * Write only what is special to {{ENTITY_LOWER}} by overriding a hook:
+ *
+ *   protected override async beforeDelete(uuid: string) {
+ *     if (await this.isUsed(uuid)) throw new HttpError(409, "conflict", "Still in use.");
+ *   }
+ *
+ * Hooks: beforeCreate(values, actor) · beforeUpdate(uuid, values, actor) · beforeDelete(uuid, actor) · afterSave(record, actor)
+ */
+export class {{COMPONENT_NAME}}Service extends Service<{{MODEL_NAME}}> {}

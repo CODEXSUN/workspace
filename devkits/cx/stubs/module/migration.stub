@@ -1,0 +1,14 @@
+import { column, createTable, dropTable, type Migration } from "@codexsun/framework";{{MIGRATION_IMPORTS}}
+
+/**
+ * Table {{TABLE}} (plain name; the app prefix from DB_PREFIX is added for you): only this module's own columns. The
+ * common ones (id, uuid, is_active, created_by, updated_by, created_at, updated_at, deleted_at) are added for you.
+ * up makes it, down drops it (pnpm cx migrate:rollback). For later changes add a new migration; never edit one that has run.
+ */
+export const {{CAMEL}}Migration: Migration = {
+  up: (db) =>
+    createTable(db, "{{TABLE}}", [
+{{COLUMN_SPECS}}
+    ]),
+  down: (db) => dropTable(db, "{{TABLE}}"),
+};
