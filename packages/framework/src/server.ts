@@ -9,6 +9,7 @@ import {
   pingDatabase,
 } from "./database/connection.ts";
 import { type Migration, runMigrations } from "./database/migrations.ts";
+import { setTablePrefix } from "./database/prefix.ts";
 import { loadEnv } from "./env.ts";
 import { createApp } from "./http/app.ts";
 import { registerHealth } from "./http/health.ts";
@@ -49,6 +50,7 @@ export async function startServer({
   };
   const env = loadEnv();
   const name = nameOverride ?? env.APP_NAME;
+  setTablePrefix(env.DB_PREFIX);
 
   try {
     await ensureDatabase(env);

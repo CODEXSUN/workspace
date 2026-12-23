@@ -114,7 +114,7 @@ export class Service<T extends BaseRecord> implements IService<T> {
       if (!current) throw this.notFound();
       let values: Values = {};
       if (version) {
-        const snapshot = await this.deps.activity?.snapshot(db, repo.table, uuid, version);
+        const snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, version);
         if (!snapshot)
           throw new HttpError(404, "not-found", "That version was not found in the history.");
         values = Object.fromEntries(
@@ -136,7 +136,7 @@ export class Service<T extends BaseRecord> implements IService<T> {
 
   async history(uuid: string): Promise<ActivityEntry[]> {
     if (!this.deps.activity) return [];
-    return this.deps.activity.history(this.deps.db, this.deps.repo.table, uuid);
+    return this.deps.activity.history(this.deps.db, this.deps.repo.name, uuid);
   }
 
   // ---------------------------------------------------------------- hooks: override in the module service
@@ -186,7 +186,7 @@ export class Service<T extends BaseRecord> implements IService<T> {
         after: unknown,
       ) => {
         await this.deps.activity?.record(trx, {
-          table: repo.table,
+          table: repo.name,
           record_uuid: uuid,
           action,
           before,

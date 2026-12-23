@@ -11,8 +11,8 @@ An app can take its own copy: `pnpm cx stub publish <app>` → `apps/<app>/stubs
 | module/contract.stub         | `shared/<m>/<m>.contract.ts` — fields (zod), types, API path. Imported as `@<app>/shared/<m>` by api **and** web | add fields here             |
 | module/module.stub           | `api/src/modules/<m>/<m>.module.ts` — `defineModule()`: table, desk, schema, search, behaviours                  | rarely                      |
 | module/service.stub          | `<m>.service.ts` — the module's own rules (override hooks)                                                       | **yes, here**               |
-| module/migration.stub        | `<m>.migration.ts` — `createTable` (common columns are added for you)                                            | add a new migration instead |
-| module/migration-extend.stub | `<m>.migration.ts` when `--table` is used — adds only missing columns                                            | add a new migration instead |
+| module/migration.stub        | `<m>.migration.ts` — `{ up: createTable, down: dropTable }` (common columns added; plain table name)             | add a new migration instead |
+| module/migration-extend.stub | `<m>.migration.ts` when `--table` is used — adds only missing columns; down does nothing (owner's table)          | add a new migration instead |
 | module/seed.stub             | `<m>.seed.ts` — 3 sample rows, runs once, development only, through the service                                  | **yes, your sample data**   |
 | module/routes.stub           | `<m>.routes.ts` with `--routes` — extra routes (e.g. a user's teams), made once                                  | **yes, yours**              |
 | module/repository.stub       | `<m>.repository.ts` with `--repository` — your own queries (Kysely or SQL), made once                            | **yes, yours**              |
@@ -70,3 +70,5 @@ INITIAL_VALUES.
 | field `password`         | write-only: `hashesPassword` stores `<name>_hash`, never listed or returned; blank on edit keeps the old one. |
 
 Example (Users on the sign-in accounts): `pnpm cx make module texlabs users --table cx_users --desk admin --fields "name:text,email:email,role:select(user|admin|sa),status:select(active|inactive),password:password"`
+
+module/migration-change.stub (`cx make migration`): `{ up: extendTable(columns), down: dropColumns(columns) }`. cx check fails a migration without `down`.

@@ -1,10 +1,20 @@
-import { column, extendTable, type Migration } from "@codexsun/framework";
+import { type ColumnSpec, column, dropColumns, extendTable, type Migration } from "@codexsun/framework";
 
 /**
- * {{STEP}} for {{ENTITY_SLUG}} ({{TABLE}}): list the NEW columns with column.* — existing columns are never changed.
- * Then add the same fields to the contract (field.*), the list columns and the form. Never edit this file after it has run.
+ * {{STEP}} for {{ENTITY_SLUG}} ({{TABLE}}): list only NEW columns with column.* — existing columns are never changed.
+ * up adds them, down drops them again (pnpm cx migrate:rollback). Then add the same fields to the contract (field.*),
+ * the list columns and the form. Never edit this file after it has run.
  */
-export const migration: Migration = (db) =>
-  extendTable(db, "{{TABLE}}", [
-    // column.text("gst_no"),
-  ]);
+const columns: ColumnSpec[] = [
+  // column.text("gst_no"),
+];
+
+export const migration: Migration = {
+  up: (db) => extendTable(db, "{{TABLE}}", columns),
+  down: (db) =>
+    dropColumns(
+      db,
+      "{{TABLE}}",
+      columns.map(([name]) => name),
+    ),
+};

@@ -9,6 +9,10 @@ export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
 
 /**
  * Runs once per database, in development only (never in production). Goes through the module's service, so the
- * same rules apply (e.g. passwords are hashed). Rows that clash with existing data are skipped.
+ * same rules apply (e.g. passwords are hashed). Rows that clash with existing data are skipped. On rollback the
+ * sample rows simply go with their table, so down has nothing to do.
  */
-export const {{CAMEL}}Seed: Migration = (db) => {{CAMEL}}Module.seed(db, {{CAMEL}}Samples);
+export const {{CAMEL}}Seed: Migration = {
+  up: (db) => {{CAMEL}}Module.seed(db, {{CAMEL}}Samples),
+  down: async () => {},
+};

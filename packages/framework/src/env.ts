@@ -16,6 +16,12 @@ export const EnvSchema = z.object({
   DB_NAME: z.string().min(1),
   /** Database connections per server. Raise for busy servers (each request holds one only while it runs). */
   DB_POOL: z.coerce.number().int().min(1).max(200).default(10),
+  /** Table prefix of this app: 2–3 letters and "_" (tl_, tc_), or empty for plain names. Platform tables stay cx_. */
+  DB_PREFIX: z
+    .string()
+    .regex(/^([a-z]{2,3}_)?$/u, "DB_PREFIX: 2–3 letters and _ (e.g. tl_), or empty")
+    .refine((value) => value !== "cx_", "DB_PREFIX cx_ belongs to the platform")
+    .default(""),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 

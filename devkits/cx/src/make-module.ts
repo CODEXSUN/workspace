@@ -150,7 +150,7 @@ export async function makeModule(
     MODEL_NAME: pascal(singular),
     COMPONENT_NAME: pascal(entitySlug),
     CAMEL: camel(entitySlug),
-    TABLE: options.table ?? `${snake(appSlug)}_${snake(entitySlug)}`,
+    TABLE: options.table ?? snake(entitySlug),
     DESK: desk,
     SECRET_KEYS: secrets.length
       ? secrets.map((field) => JSON.stringify(field.name)).join(" | ")

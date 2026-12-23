@@ -118,8 +118,10 @@ export function checkApp(root: string, appSlug: string): number {
       return undefined;
     });
 
-    // 4. Migrations: createTable / extendTable with column.* only; never the common columns.
-    for (const path of [join(apiDir, `${m}.migration.ts`), ...later])
+    // 4. Migrations: createTable / extendTable with column.* only; never the common columns; always a down step.
+    for (const path of [join(apiDir, `${m}.migration.ts`), ...later]) {
+      if (existsSync(path) && !/\bdown:/u.test(readFileSync(path, "utf8")))
+        add(path, 0, "migration without a down step — rollback needs { up, down }");
       scan(path, (line) => {
         if (/\.(addColumn|alterTable|dropColumn|modifyColumn)\(|schema\.createTable/u.test(line))
           return "raw table change — use createTable / extendTable with column.*";
@@ -127,6 +129,7 @@ export function checkApp(root: string, appSlug: string): number {
           return "common column in migration — it is added for you";
         return undefined;
       });
+    }
 
     // 5. Writes go through the service (permissions + history in one transaction), never straight to the table.
     for (const part of ["service", "routes"])

@@ -37,7 +37,7 @@ export async function makeMigration(
   plan.set(
     join(appRoot, "api/src/modules", moduleSlug, "migrations", `${file}.ts`),
     await stub(appRoot, "module", "migration-change", {
-      TABLE: entity.table ?? `${snake(appSlug)}_${snake(moduleSlug)}`,
+      TABLE: entity.table ?? snake(moduleSlug),
       STEP: file,
       ENTITY_SLUG: moduleSlug,
     }),

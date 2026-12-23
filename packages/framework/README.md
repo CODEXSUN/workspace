@@ -14,14 +14,14 @@ await startServer({
 
 ## Layers (src/)
 
-| Folder        | What                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `contracts/`  | interfaces: `IRepository`, `IService`, `IBehaviour`, `IActivityLog`, `IModuleContext`, `Actor`                         |
-| `database/`   | connection, migrations, `createTable` / `extendTable` (common columns added), `column.*` helpers, `uid()` (8-char ids) |
-| `module/`     | `defineModule()`, `Repository`, `Service` (hooks), custom `routes` and `repository` options                            |
-| `behaviours/` | one-line reusable logic: `hashesPassword("password")`                                                                  |
-| `http/`       | app, `HttpError`, health, the 7 routes of every module (`registerCrudRoutes`)                                          |
-| `security/`   | `hashPassword` / `verifyPassword` (scrypt)                                                                             |
+| Folder        | What                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `contracts/`  | interfaces: `IRepository`, `IService`, `IBehaviour`, `IActivityLog`, `IModuleContext`, `Actor`                                                                                       |
+| `database/`   | connection, migrations (up/down, batches, rollback), `createTable` / `extendTable` (common columns added), `column.*` helpers, table prefix, `uid()` (8-char ids), database commands |
+| `module/`     | `defineModule()`, `Repository`, `Service` (hooks), custom `routes` and `repository` options                                                                                          |
+| `behaviours/` | one-line reusable logic: `hashesPassword("password")`                                                                                                                                |
+| `http/`       | app, `HttpError`, health, the 7 routes of every module (`registerCrudRoutes`)                                                                                                        |
+| `security/`   | `hashPassword` / `verifyPassword` (scrypt)                                                                                                                                           |
 
 ## A module, smallest form
 
@@ -55,3 +55,22 @@ Full guide: `devkits/cx/stubs/README.md`. Agent notes: [assist/AGENT.md](assist/
 
 Tested (23 Dec 2026): 200 creates, 100 edits of one record, update/delete/restore storms, 300 reads during 50 writes —
 no errors, history an unbroken chain; a forced deadlock is retried with no work lost.
+
+## Migrations: up, down, batches (Laravel style, D037)
+
+- A migration is `{ up, down }`: `createTable` ↔ `dropTable`, `extendTable` ↔ `dropColumns`. cx writes both for you.
+  An old plain function still runs but cannot be rolled back; rollback then stops before undoing anything.
+- `cx_migrations` keeps `name`, `batch`, `ran_at`. Each run is one batch.
+- From the app folder: `pnpm db migrate | status | rollback [--step N] | fresh | prefix <xx|none>`
+  (or from the root: `pnpm cx migrate <app>`, `migrate:status`, `migrate:rollback`, `migrate:fresh`, `db:prefix`).
+- Production: rollback and prefix need `--force`; fresh never runs. MariaDB commits table changes at once, so
+  `down` is the real way back — keep it correct.
+
+## Table prefix (D037)
+
+- `DB_PREFIX` in `.env`: 2–3 letters + `_` (`tl_` texlabs, `tc_` tconnect), or empty for plain names. `cx_` is the
+  platform's and never changes.
+- Code always uses the plain name (`table: "orders"`); the framework adds the prefix at runtime
+  (`physicalTable("orders")` → `tl_orders`). History keeps the plain name, so renaming never breaks it.
+- Your own queries: `repo.table` is the real name, `repo.name` the plain one.
+- Change later: `pnpm cx db:prefix <app> tc` renames the tables and their indexes and saves the new prefix.

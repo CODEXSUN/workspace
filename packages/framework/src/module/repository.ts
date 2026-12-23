@@ -1,6 +1,7 @@
 import type { BaseRecord, ListQuery, ListResult, ScrollResult } from "@codexsun/contracts";
 import type { Actor, IRepository } from "../contracts/index.ts";
 import { type MigrationDb, sql } from "../database/connection.ts";
+import { physicalTable } from "../database/prefix.ts";
 import { uid } from "../database/uid.ts";
 import { HttpError } from "../http/errors.ts";
 
@@ -37,13 +38,17 @@ const isUuidClash = (error: unknown) =>
  * Fills the common fields (uuid, created_by, updated_by, timestamps) itself; a module never sets them.
  */
 export class Repository<T extends BaseRecord> implements IRepository<T> {
+  /** Plain name of the table ("orders"): used in history, never changes with the prefix. */
+  readonly name: string;
+  /** Real table name with the app prefix ("tl_orders"): use it in your own queries. */
   readonly table: string;
   protected readonly db: MigrationDb;
   protected readonly searchable: string[];
 
-  constructor(db: MigrationDb, table: string, searchable: string[] = []) {
+  constructor(db: MigrationDb, name: string, searchable: string[] = []) {
     this.db = db;
-    this.table = table;
+    this.name = name;
+    this.table = physicalTable(name);
     this.searchable = searchable;
   }
 
@@ -70,10 +75,10 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     // Same class as this one, so a module's own repository (with its own queries) keeps working in transactions.
     const Own = this.constructor as new (
       db: MigrationDb,
-      table: string,
+      name: string,
       searchable: string[],
     ) => this;
-    return new Own(db, this.table, this.searchable);
+    return new Own(db, this.name, this.searchable);
   }
 
   async list(query: ListQuery = {}): Promise<ListResult<T>> {

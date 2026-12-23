@@ -8,6 +8,8 @@ Run from C:\workspace with `pnpm cx`. Full walkthrough: mcp/docs/05-tools/new-ap
 | `pnpm cx make module <app> <entity> --fields "name:text,…"` | **real module**: table, API, list + form wired to it ([make-module](patterns/make-module.md)) |
 | `pnpm cx make page <app> <entity> --fields "name:text,…"`   | a list + form with sample data only (mock-ups)                                                |
 | `pnpm cx make migration <app> <module> <name>`              | the only way to change a module's table later (`migrations/NNN_<name>.ts`, listed for you)    |
+| `pnpm cx migrate <app>` · `migrate:status` · `migrate:rollback [--step N]` · `migrate:fresh` | run / list / undo migrations (Laravel style); fresh is dev only |
+| `pnpm cx db:prefix <app> <xx\|none>` | rename the app's tables to a new prefix (`tl_`) and save it in .env and cx.app.json |
 | `pnpm cx check <app>`                                       | fails if any module breaks the LOCKED pattern (D035); run before every commit                 |
 | `pnpm cx ui find <ID or name>`                              | where a ui part lives and how to wire it                                                      |
 | `pnpm cx list`                                              | every ui part with its ID                                                                     |

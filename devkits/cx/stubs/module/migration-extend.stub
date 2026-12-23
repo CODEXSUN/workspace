@@ -2,9 +2,13 @@ import { column, extendTable, type Migration } from "@codexsun/framework";{{MIGR
 
 /**
  * {{TABLE}} is created elsewhere (for example cx_users, by the platform). This module only adds the columns that are
- * missing: its own and the common ones. For later changes add a new migration; never edit one that has run.
+ * missing: its own and the common ones. down does nothing on purpose: the table and its columns belong to their owner.
+ * For later changes add a new migration; never edit one that has run.
  */
-export const {{CAMEL}}Migration: Migration = (db) =>
-  extendTable(db, "{{TABLE}}", [
+export const {{CAMEL}}Migration: Migration = {
+  up: (db) =>
+    extendTable(db, "{{TABLE}}", [
 {{COLUMN_SPECS}}
-  ]);
+    ]),
+  down: async () => {},
+};

@@ -5,6 +5,7 @@ import { walk, writePlan } from "./core/files.ts";
 import { root, templateRoot } from "./core/paths.ts";
 import { fail, render, slug, title } from "./core/text.ts";
 import type { AppConfig } from "./core/types.ts";
+import { askPrefix, normalizePrefix } from "./db-commands.ts";
 import { moduleRegistry } from "./make-module.ts";
 
 /** cx make app <app>: a standalone app from templates/app (server, web, site, login, desks). */
@@ -84,12 +85,22 @@ export function nextFreePort() {
 
 export async function makeApp(
   name: string,
-  options: { port: number; dryRun: boolean; force: boolean; logo?: string },
+  options: { port: number; dryRun: boolean; force: boolean; logo?: string; prefix?: string },
 ) {
   const appSlug = slug(name);
   validatePort(appSlug, options.port);
   const appRoot = join(root, "apps", appSlug);
+  const manifestPath = join(appRoot, "cx.app.json");
+  const existing = existsSync(manifestPath)
+    ? (JSON.parse(await readFile(manifestPath, "utf8")) as AppConfig & { generatedBy?: string })
+    : undefined;
+  // Table prefix (DB_PREFIX): --prefix, else the one the app already has, else asked (Enter = plain names).
+  const prefix =
+    options.prefix !== undefined
+      ? normalizePrefix(options.prefix)
+      : (existing?.prefix ?? (options.dryRun ? "" : await askPrefix(appSlug)));
   const values = {
+    DB_PREFIX: prefix,
     APP_NAME: title(appSlug),
     APP_SLUG: appSlug,
     PORT: options.port,
@@ -129,16 +140,13 @@ export async function makeApp(
     const source = join(root, `packages/ui/assist/patterns/${pattern}.md`);
     plan.set(join(appRoot, `assist/patterns/${pattern}.md`), await readFile(source, "utf8"));
   }
-  const manifestPath = join(appRoot, "cx.app.json");
-  if (!existsSync(manifestPath)) {
+  if (!existing) {
     plan.set(
       manifestPath,
-      `${JSON.stringify({ generatedBy: "cx", name: appSlug, port: options.port, entities: [] }, null, 2)}\n`,
+      `${JSON.stringify({ generatedBy: "cx", name: appSlug, port: options.port, prefix, entities: [] }, null, 2)}\n`,
     );
   } else if (options.force) {
-    const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as AppConfig & {
-      generatedBy?: string;
-    };
+    const manifest = existing;
     // The app's own modules stay registered: the registry is built from cx.app.json, never from the template.
     plan.set(
       join(appRoot, "api/src/modules/index.ts"),
@@ -146,7 +154,7 @@ export async function makeApp(
     );
     plan.set(
       manifestPath,
-      `${JSON.stringify({ ...manifest, generatedBy: "cx", port: options.port }, null, 2)}\n`,
+      `${JSON.stringify({ ...manifest, generatedBy: "cx", port: options.port, prefix }, null, 2)}\n`,
     );
   }
   const workspacePath = join(root, "pnpm-workspace.yaml");

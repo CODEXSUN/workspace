@@ -5,6 +5,7 @@ import { checkApp } from "./check.ts";
 import { root } from "./core/paths.ts";
 import { fail, slug } from "./core/text.ts";
 import { MODULE_STUBS } from "./core/types.ts";
+import { isDbCommand, runDbCommand } from "./db-commands.ts";
 import { makeApp } from "./make-app.ts";
 import { makeMigration } from "./make-migration.ts";
 import { makeModule } from "./make-module.ts";
@@ -17,6 +18,7 @@ function parseOptions(args: string[]) {
     force: boolean;
     port: number;
     logo?: string;
+    prefix?: string;
     table?: string;
     desk?: string;
     routes?: boolean;
@@ -37,6 +39,8 @@ function parseOptions(args: string[]) {
       options.port = value;
     } else if (arg.startsWith("--port=")) options.port = Number(arg.slice(7));
     else if (arg === "--logo") options.logo = args[++index];
+    else if (arg === "--prefix") options.prefix = args[++index] ?? "";
+    else if (arg.startsWith("--prefix=")) options.prefix = arg.slice(9);
     else if (arg === "--table") options.table = args[++index];
     else if (arg === "--desk") options.desk = args[++index];
     else if (arg === "--routes") options.routes = true;
@@ -72,13 +76,22 @@ async function run() {
     console.log("module/registry.stub  ->  apps/<app>/api/src/modules/index.ts");
     return;
   }
+  if (isDbCommand(positional[0]) && positional[1]) {
+    // Everything after the app name goes to the app (rollback --step 2, db:prefix tl, --force).
+    const args = process.argv.slice(2);
+    return runDbCommand(
+      positional[0] as string,
+      positional[1],
+      args.slice(args.indexOf(positional[1]) + 1),
+    );
+  }
   if (positional[0] === "check" && positional[1]) {
     if (checkApp(root, slug(positional[1]))) process.exitCode = 1;
     return;
   }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | check <app> | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])
@@ -98,7 +111,7 @@ async function run() {
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
   fail(
-    'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | check <app> | pnpm cx list',
+    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | pnpm cx list',
   );
 }
 

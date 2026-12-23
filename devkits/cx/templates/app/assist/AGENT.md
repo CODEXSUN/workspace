@@ -22,7 +22,8 @@ Dev with watch: `pnpm dev`. Before every commit: `pnpm check` (pattern) · `pnpm
 Follow this pattern only. Never invent another structure, file name, base class or folder. Changes need sundar's yes.
 
 1. **Make, never hand-write:** a new module only with `pnpm cx make module <app> <m> --fields "…" [--desk] [--routes] [--repository]`.
-   A table change later only with `pnpm cx make migration <app> <m> <name>`. Propose each module to sundar first.
+   A table change later only with `pnpm cx make migration <app> <m> <name>`. Every migration has `up` and `down`.
+   Tables use plain names (`orders`); the prefix (`DB_PREFIX`, e.g. `tl_`) is added for you. Propose each module to sundar first.
 2. **Where your code goes**, from the top, going down only when the level above cannot do it:
    `<m>.module.ts` (definition) → `<m>.service.ts` (rules in hooks) → `<m>.routes.ts` (extra endpoints, each with
    `preHandler: can("…")`) → `<m>.repository.ts` (own queries) → raw `sql`. No other files in a module folder.

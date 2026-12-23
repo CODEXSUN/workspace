@@ -13,6 +13,7 @@ export {
   SYSTEM,
 } from "./contracts/index.ts";
 export { type ColumnSpec, column } from "./database/columns.ts";
+export { type DatabaseCommandOptions, runDatabaseCommand } from "./database/commands.ts";
 // Database: connection, migrations, tables with the common columns, 8-character public ids.
 export {
   type AnyTables,
@@ -23,9 +24,18 @@ export {
   pingDatabase,
   sql,
 } from "./database/connection.ts";
-export { COMMON_COLUMNS, createTable } from "./database/create-table.ts";
-export { extendTable } from "./database/extend-table.ts";
-export { type Migration, runMigrations } from "./database/migrations.ts";
+export { COMMON_COLUMNS, createTable, dropTable } from "./database/create-table.ts";
+export { dropColumns, extendTable } from "./database/extend-table.ts";
+export {
+  freshDatabase,
+  type Migration,
+  type MigrationState,
+  type MigrationStep,
+  migrationStatus,
+  rollbackMigrations,
+  runMigrations,
+} from "./database/migrations.ts";
+export { physicalTable, setTablePrefix, tablePrefix } from "./database/prefix.ts";
 export { inTransaction } from "./database/transaction.ts";
 export { uid } from "./database/uid.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";

@@ -17,6 +17,9 @@ export const SYSTEM: Actor = { uuid: "", name: "system", role: "sa" };
 
 /** Data access for one table. */
 export interface IRepository<T extends BaseRecord> {
+  /** Plain table name ("orders"), as kept in history. */
+  readonly name: string;
+  /** Real table name with the app prefix ("tl_orders"). */
   readonly table: string;
   list(query: ListQuery): Promise<ListResult<T>>;
   scroll(query: ListQuery): Promise<ScrollResult<T>>;

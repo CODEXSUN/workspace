@@ -38,4 +38,5 @@ export type EntityConfig = {
 
 export const DESKS: DeskKey[] = ["user", "admin", "sa"];
 
-export type AppConfig = { name: string; port: number; entities: EntityConfig[] };
+/** cx.app.json. prefix = DB_PREFIX of the app ("tl_" or "" for plain table names). */
+export type AppConfig = { name: string; port: number; prefix?: string; entities: EntityConfig[] };
