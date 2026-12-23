@@ -109,15 +109,23 @@ async function writeEnvFiles() {
     ok("every app already has .env");
     return;
   }
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
   console.log("  MariaDB login for development (each app uses its own <app>_dev database, created on first start):");
-  const db = {
-    DB_HOST: await ask(rl, "DB host", "127.0.0.1"),
-    DB_PORT: await ask(rl, "DB port", "3306"),
-    DB_USER: await ask(rl, "DB user", "root"),
-    DB_PASSWORD: await ask(rl, "DB password", "", true),
-  };
-  rl.close();
+  let db;
+  if (process.stdin.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stdout });
+    db = {
+      DB_HOST: await ask(rl, "DB host", "127.0.0.1"),
+      DB_PORT: await ask(rl, "DB port", "3306"),
+      DB_USER: await ask(rl, "DB user", "root"),
+      DB_PASSWORD: await ask(rl, "DB password", "", true),
+    };
+    rl.close();
+  } else {
+    // Answers piped in (automation): host, port, user, password — one per line.
+    const [host, port, user, password] = readFileSync(0, "utf8").split(/\r?\n/);
+    db = { DB_HOST: host || "127.0.0.1", DB_PORT: port || "3306", DB_USER: user || "root", DB_PASSWORD: password ?? "" };
+    console.log(`  (read from input: ${db.DB_USER}@${db.DB_HOST}:${db.DB_PORT})`);
+  }
   for (const folder of missing) {
     let text = readFileSync(join(root, folder, ".env.example"), "utf8");
     for (const [key, value] of Object.entries(db)) text = text.replace(new RegExp(`^${key}=.*$`, "m"), `${key}=${value}`);
