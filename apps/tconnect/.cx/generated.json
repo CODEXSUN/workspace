@@ -1,5 +1,5 @@
 {
-  "apps/tconnect/api/src/server.ts": "0180782481248724ef95f577525821240fbf99efac89cca02bf95929478245ae",
+  "apps/tconnect/api/src/server.ts": "802ac472d76657d28271c3f165d240e1074690e25d0251cf51685bbdb0dcf278",
   "apps/tconnect/api/tsconfig.build.json": "b92a47aa48fb8ad30e30308636550d06d5025ad2f861c605a64ffb54e3f99d34",
   "apps/tconnect/api/tsconfig.json": "078dbcd831847a4a30de02815b9bf1b958071b079faf79f72ed9f0517770a140",
   "apps/tconnect/assist/AGENT.md": "29082c82e8014c8440ed7792262fe5f136784e7ae07f3f2e65c09dd099e2b4ea",
@@ -7,7 +7,7 @@
   "apps/tconnect/assist/documentation/CHANGELOG.md": "ede17f0b00de404910c7c34ef0c0a5419f7baeb697e09b892c36260fb72371ad",
   "apps/tconnect/assist/SKILLS.md": "f84ce5aabea4a7a222bb8ca58d1faf00a25959f67ccaadbce80814c8f1809250",
   "apps/tconnect/.env.example": "e51ff54c813d432d6eddd1b977761c1b9cc5676cc8b464fb0177ae6448205475",
-  "apps/tconnect/package.json": "a33f59bbb0fa50289552186b819e25891f596b99ba807e792e2324c24e025f94",
+  "apps/tconnect/package.json": "0b8ec4aab1b38f8cc1c947b25b7b2647b504796c9aaa3c5f928bb0c3329d3803",
   "apps/tconnect/README.md": "64d55863a2f57cd228d11ffdfe80ed37d05ca11eedfd68748ffa7f3ec7d62d0a",
   "apps/tconnect/web/index.html": "9a297e4f53ede2fa2a4282dde1b6b1091a5d3a8b89432c9d982aad875b950ffa",
   "apps/tconnect/web/src/app.tsx": "11d4a290ecb7a949ec8da9dd7f0f3b9640ea64766a0c36043194349cf690bf10",
@@ -29,7 +29,8 @@
   "apps/tconnect/web/src/vite-env.d.ts": "42b93869d6449b3c7582b811513aa7e3be6a1e82e729bbc53e5024af2413552f",
   "apps/tconnect/web/tsconfig.json": "4a632f23cd894c5853845a592eb749f9f2e024ead7fd3130f5448a10c6da6f2b",
   "apps/tconnect/web/vite.config.ts": "b55a86f514c45e63f52241f7bbea72cc5f60c18f6849966fbe919ceded3b81b2",
-  "apps/tconnect/assist/patterns/list-page.md": "10acf26820dc9a718a914b28cb693f0726d2c358b594fe197f57b6ebecc48ff1",
+  "apps/tconnect/assist/patterns/list-page.md": "3efa88f233c0c697f937fa43719f9f3d95db48a777e8f025f825c89a002a95fd",
   "apps/tconnect/assist/patterns/upsert-form.md": "72861e684f88024ade49784e9ebda4faea6286a75f433440c63d3fd1f40924f7",
-  "apps/tconnect/cx.app.json": "de8dd7347e33c123b5cfb000fbdfb5e8f1830e638002a18f31598dc45e63ef85"
+  "apps/tconnect/cx.app.json": "de8dd7347e33c123b5cfb000fbdfb5e8f1830e638002a18f31598dc45e63ef85",
+  "apps/tconnect/api/src/modules/index.ts": "3d60d2a9d359e7fca269765955007d4109546f965b5153b78cf9845466d91e49"
 }

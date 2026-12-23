@@ -5,7 +5,7 @@ export const CHANGELOG_PATH = join("assist", "documentation", "CHANGELOG.md");
 
 export function parseLatestVersionedChangelogEntry(changelogContent) {
   const match = changelogContent.match(
-    /^### \[v\s+(\d+)\.(\d+)\.(\d+)\]\s+\d{4}-\d{2}-\d{2}(?:\s+(?:[1-9]|1[0-2]):[0-5]\d\s+(?:am|pm))?\s+-\s+(.+)$/m
+    /^### \[v\s+(\d+)\.(\d+)\.(\d+)\]\s+\d{4}-\d{2}-\d{2}(?:\s+(?:[1-9]|1[0-2]):[0-5]\d\s+(?:am|pm))?\s+-\s+(.+)$/m,
   );
 
   if (!match) {
@@ -22,7 +22,7 @@ export function parseLatestVersionedChangelogEntry(changelogContent) {
   return {
     reference,
     title,
-    version: `${match[1]}.${match[2]}.${match[3]}`
+    version: `${match[1]}.${match[2]}.${match[3]}`,
   };
 }
 

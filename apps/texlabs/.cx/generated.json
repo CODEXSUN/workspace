@@ -1,5 +1,5 @@
 {
-  "apps/texlabs/api/src/server.ts": "0180782481248724ef95f577525821240fbf99efac89cca02bf95929478245ae",
+  "apps/texlabs/api/src/server.ts": "802ac472d76657d28271c3f165d240e1074690e25d0251cf51685bbdb0dcf278",
   "apps/texlabs/api/tsconfig.build.json": "b92a47aa48fb8ad30e30308636550d06d5025ad2f861c605a64ffb54e3f99d34",
   "apps/texlabs/api/tsconfig.json": "078dbcd831847a4a30de02815b9bf1b958071b079faf79f72ed9f0517770a140",
   "apps/texlabs/assist/AGENT.md": "1baa3642218c33169387fc256a4a05c6668249e587a2bcfd7594dee26b167b84",
@@ -7,7 +7,7 @@
   "apps/texlabs/assist/documentation/CHANGELOG.md": "ede17f0b00de404910c7c34ef0c0a5419f7baeb697e09b892c36260fb72371ad",
   "apps/texlabs/assist/SKILLS.md": "f84ce5aabea4a7a222bb8ca58d1faf00a25959f67ccaadbce80814c8f1809250",
   "apps/texlabs/.env.example": "abd235e6b1bd39613d6401f1cea1f9f0462eaec6cbbf65a8e1d6f8e533ef45f0",
-  "apps/texlabs/package.json": "f9a6a99a43aac59ec95dabc8ad9ddac690efb3ac5c1e9e9fe5591fe4c664eb7d",
+  "apps/texlabs/package.json": "716c50e299257d93504fe24f8d4791c03a0d2af9a3468952149c94f45adac1d1",
   "apps/texlabs/README.md": "20fc90565c0ffed28854d0880e9c336e99eac5eb8f555f566cacd3f57f2e8ecc",
   "apps/texlabs/web/index.html": "9a297e4f53ede2fa2a4282dde1b6b1091a5d3a8b89432c9d982aad875b950ffa",
   "apps/texlabs/web/src/app.tsx": "11d4a290ecb7a949ec8da9dd7f0f3b9640ea64766a0c36043194349cf690bf10",
@@ -29,7 +29,18 @@
   "apps/texlabs/web/src/vite-env.d.ts": "42b93869d6449b3c7582b811513aa7e3be6a1e82e729bbc53e5024af2413552f",
   "apps/texlabs/web/tsconfig.json": "4a632f23cd894c5853845a592eb749f9f2e024ead7fd3130f5448a10c6da6f2b",
   "apps/texlabs/web/vite.config.ts": "443b1662e5029babf9dc1517e57693ee8d4f9f4ecc644f45a23da9fe78d5f58d",
-  "apps/texlabs/assist/patterns/list-page.md": "10acf26820dc9a718a914b28cb693f0726d2c358b594fe197f57b6ebecc48ff1",
+  "apps/texlabs/assist/patterns/list-page.md": "3efa88f233c0c697f937fa43719f9f3d95db48a777e8f025f825c89a002a95fd",
   "apps/texlabs/assist/patterns/upsert-form.md": "72861e684f88024ade49784e9ebda4faea6286a75f433440c63d3fd1f40924f7",
-  "apps/texlabs/cx.app.json": "2f60ca1f463da6209ffcfaaf9217985baa7f0a8f1967848f8fcb7018609c8319"
+  "apps/texlabs/cx.app.json": "f4fad945c165d71626b9f43ded4913b19bb8292d0011a8b55b183b3c967cdaab",
+  "apps/texlabs/api/src/modules/index.ts": "ce24b9e723d3600fbe1dc4e3345935f6ab62664ae00ca8f2bb970ef1e7dd9a11",
+  "apps/texlabs/api/src/modules/samples/samples.schema.ts": "94e7e1287879c629daa142e7157706d4c80467500dda83f201138c03314579f3",
+  "apps/texlabs/api/src/modules/samples/samples.migration.ts": "0faf7615053ad7cbcac00a489efdfc1fdcdc10654381dcda12751db339eae544",
+  "apps/texlabs/api/src/modules/samples/samples.repo.ts": "14d8eef2a4153be8effce35229d6a9bfff0c45a913a8385fb44a7510c56ed750",
+  "apps/texlabs/api/src/modules/samples/samples.service.ts": "05f41ca48e17b995a6454d51d15ee47b845f641e9b3a6eea56631a43a06c37a5",
+  "apps/texlabs/api/src/modules/samples/samples.routes.ts": "b9e43a8306c0ae6ff9966d672bedd14ce06ecd4e1ec15e6582e7aa04fe3651b8",
+  "apps/texlabs/api/src/modules/samples/samples.test.ts": "2325fb7e5e98b3481701b48b93f022827c5a080136bd0514470e236383325355",
+  "apps/texlabs/web/src/modules/samples/api.ts": "3d994f714c8a44a9b20338cdb36890b38aa406dbe873bd8b9e53bb5227276703",
+  "apps/texlabs/web/src/modules/samples/list.page.tsx": "9569522746207049f0a9a8acaec182cf45f83e7962c445b94e54b2d2f4cce8b0",
+  "apps/texlabs/web/src/modules/samples/form.page.tsx": "6754ba1bb758b4b8560f32d7a550873de7545d6db57272c7f03479399cfe4e36",
+  "apps/texlabs/web/src/generated/routes.tsx": "305d73fe7f76a68c651eb5841f422b13af8b672b1db4971c1055dc389762a8d3"
 }

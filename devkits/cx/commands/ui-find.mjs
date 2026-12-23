@@ -1,6 +1,6 @@
-import { uiRegistry } from "../../../packages/ui/src/registry.ts";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { uiRegistry } from "../../../packages/ui/src/registry.ts";
 
 const root = resolve(import.meta.dirname, "../../..");
 const normalize = (value) => value.toLowerCase().replace(/[^a-z0-9]+/gu, "");
@@ -26,7 +26,10 @@ export async function runUiFind(query) {
   const entry = uiRegistry.find((item) => match(item, query));
   if (!entry) {
     const nearest = uiRegistry
-      .map((item) => ({ item, score: Math.min(...[item.id, item.name, ...item.aliases].map((term) => rank(query, term))) }))
+      .map((item) => ({
+        item,
+        score: Math.min(...[item.id, item.name, ...item.aliases].map((term) => rank(query, term))),
+      }))
       .sort((a, b) => a.score - b.score)
       .slice(0, 3)
       .map(({ item }) => `${item.id} ${item.name}`)
@@ -35,8 +38,10 @@ export async function runUiFind(query) {
   }
   const patternPath = resolve(root, "packages/ui", entry.patternFile);
   const pattern = await readFile(patternPath, "utf8");
-  const usage = pattern.match(/^## Minimal usage\s*\n```(?:tsx|ts)\s*\n([\s\S]*?)\n```/mu)?.[1] ?? "";
-  const rules = pattern.match(/^## Rules\s*\n([\s\S]*?)(?=^## |$)/mu)?.[1]?.trim() ?? "See pattern file.";
+  const usage =
+    pattern.match(/^## Minimal usage\s*\n```(?:tsx|ts)\s*\n([\s\S]*?)\n```/mu)?.[1] ?? "";
+  const rules =
+    pattern.match(/^## Rules\s*\n([\s\S]*?)(?=^## |$)/mu)?.[1]?.trim() ?? "See pattern file.";
   console.log(`ID: ${entry.id}`);
   console.log(`Name: ${entry.name}${entry.variant ? `-${entry.variant}` : ""}`);
   console.log(`Import: import { ${entry.exportName} } from "${entry.importPath}";`);

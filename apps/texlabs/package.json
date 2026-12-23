@@ -9,7 +9,8 @@
     "build": "vite build --config web/vite.config.ts && tsc -p api/tsconfig.build.json",
     "start": "node dist/api/server.js",
     "web:dev": "vite --config web/vite.config.ts",
-    "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json"
+    "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json",
+    "test": "node --test \"api/src/modules/**/*.test.ts\""
   },
   "dependencies": {
     "@codexsun/framework": "workspace:*",
@@ -17,7 +18,8 @@
     "@codexsun/ui": "workspace:*",
     "lucide-react": "^1.95.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",

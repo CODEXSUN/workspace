@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
@@ -26,7 +26,7 @@ export function bumpNextVersion(rootDir, title = "version update", options = {})
     rootDir,
     packageFiles,
     currentVersion,
-    nextVersion
+    nextVersion,
   );
   updateChangelog(rootDir, nextVersion, title, databaseUpdate);
   updateDeploymentSample(rootDir, currentVersion, nextVersion);
@@ -37,7 +37,7 @@ export function bumpNextVersion(rootDir, title = "version update", options = {})
     databaseUpdate,
     nextVersion,
     reference: Number(nextVersion.split(".")[2] ?? "0"),
-    title
+    title,
   };
 }
 
@@ -53,7 +53,7 @@ function updateWindowsPackageManifests(rootDir, nextVersion) {
   if (existsSync(cargoFile)) {
     const content = readFileSync(cargoFile, "utf8").replace(
       /(^\[package\][\s\S]*?^version\s*=\s*")[^"]+("$)/mu,
-      `$1${nextVersion}$2`
+      `$1${nextVersion}$2`,
     );
     writeFileSync(cargoFile, content, "utf8");
   }
@@ -70,7 +70,7 @@ function updateDeploymentSample(rootDir, currentVersion, nextVersion) {
     .replace(/^BILLING_STACK_WEB_IMAGE_TAG=.*$/mu, `BILLING_STACK_WEB_IMAGE_TAG=${nextVersion}`)
     .replace(
       /^BILLING_STACK_MIGRATIONS_IMAGE_TAG=.*$/mu,
-      `BILLING_STACK_MIGRATIONS_IMAGE_TAG=${nextVersion}`
+      `BILLING_STACK_MIGRATIONS_IMAGE_TAG=${nextVersion}`,
     );
   writeFileSync(file, content.replaceAll(currentVersion, nextVersion), "utf8");
 }
@@ -102,10 +102,10 @@ export function describeBump(rootDir, title = "version update") {
     packageFiles: packageFiles.map((file) => ({
       file: relative(rootDir, file).replaceAll("\\", "/"),
       currentVersion: String(JSON.parse(readFileSync(file, "utf8")).version),
-      nextVersion
+      nextVersion,
     })),
     changelogFile: CHANGELOG_FILE.replaceAll("\\", "/"),
-    title
+    title,
   };
 }
 
@@ -173,7 +173,7 @@ function updateInternalDependencyRanges(pkg, currentVersion, nextVersion) {
     "dependencies",
     "devDependencies",
     "peerDependencies",
-    "optionalDependencies"
+    "optionalDependencies",
   ]) {
     const deps = pkg[field];
     if (!deps || typeof deps !== "object") {
@@ -195,7 +195,9 @@ function updatePackageLock(file, rootDir, packageFiles, currentVersion, nextVers
 
   const lock = JSON.parse(readFileSync(file, "utf8"));
   const workspaceLockPaths = new Set(
-    packageFiles.map((packageFile) => relative(rootDir, dirname(packageFile)).replaceAll("\\", "/"))
+    packageFiles.map((packageFile) =>
+      relative(rootDir, dirname(packageFile)).replaceAll("\\", "/"),
+    ),
   );
 
   if (lock.version === currentVersion) {
@@ -242,7 +244,7 @@ function updateChangelog(rootDir, nextVersion, title, databaseUpdate) {
     "#### App Codebase Changes",
     "",
     `- Bumped workspace version to ${nextVersion}.`,
-    ""
+    "",
   ].join("\n");
 
   const markerIndex = content.indexOf("## v-");
@@ -287,7 +289,7 @@ function parseDatabaseUpdateArg(argv) {
 
   if (
     argv.some(
-      (arg) => arg === "--no-database-update" || arg === "--no-db-update" || arg === "--no-db"
+      (arg) => arg === "--no-database-update" || arg === "--no-db-update" || arg === "--no-db",
     )
   ) {
     return false;
@@ -306,7 +308,7 @@ function resolveDatabaseUpdate(rootDir, requested) {
     return {
       files: [],
       hasUpdate: requested,
-      mode: "manual"
+      mode: "manual",
     };
   }
 
@@ -314,7 +316,7 @@ function resolveDatabaseUpdate(rootDir, requested) {
   return {
     files,
     hasUpdate: files.length > 0,
-    mode: "auto"
+    mode: "auto",
   };
 }
 
@@ -323,7 +325,7 @@ function changedFiles(rootDir) {
     const output = execFileSync("git", ["diff", "--name-only", "HEAD", "--"], {
       cwd: rootDir,
       encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"]
+      stdio: ["ignore", "pipe", "ignore"],
     });
 
     return output
@@ -370,9 +372,17 @@ function printDryRun(rootDir, title) {
   for (const file of plan.packageFiles) {
     console.log(`  ${file.file}: version ${file.currentVersion} -> ${file.nextVersion}`);
   }
-  console.log(`  ${plan.changelogFile}: update version state and prepend ${plan.nextVersion} entry`);
-  for (const optional of ["package-lock.json", ".container/deploy.env.sample", WINDOWS_TAURI_CONFIG, WINDOWS_CARGO_MANIFEST]) {
-    if (existsSync(resolve(rootDir, optional))) console.log(`  ${optional}: update version references when present`);
+  console.log(
+    `  ${plan.changelogFile}: update version state and prepend ${plan.nextVersion} entry`,
+  );
+  for (const optional of [
+    "package-lock.json",
+    ".container/deploy.env.sample",
+    WINDOWS_TAURI_CONFIG,
+    WINDOWS_CARGO_MANIFEST,
+  ]) {
+    if (existsSync(resolve(rootDir, optional)))
+      console.log(`  ${optional}: update version references when present`);
   }
   console.log("No files changed.\n");
 }
@@ -398,7 +408,9 @@ async function main() {
   }
   const result = bumpNextVersion(ROOT, title, { databaseUpdate: parseDatabaseUpdateArg(argv) });
   console.log(`Bumped ${result.currentVersion} -> ${result.nextVersion}`);
-  console.log(`Database update: ${result.databaseUpdate.hasUpdate ? "yes" : "no"} (${result.databaseUpdate.mode})`);
+  console.log(
+    `Database update: ${result.databaseUpdate.hasUpdate ? "yes" : "no"} (${result.databaseUpdate.mode})`,
+  );
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

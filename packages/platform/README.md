@@ -10,3 +10,5 @@ await startServer({ root, migrations: platformMigrations, register: registerPlat
 
 API: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`. Session token in an httpOnly cookie (`cx_session`, Secure in production).
 Default desk users come from `.env` (`SA_/ADMIN_/USER_EMAIL` and `_PASSWORD`); existing users are never changed.
+
+Role guard: `requireUser(db)` (signed in) or `requireUser(db, ["admin", "sa"])` as a route preHandler; sets `request.user`.

@@ -1,5 +1,5 @@
 # framework — agent notes
 
 - Runs as TypeScript directly on Node 26 (no build). Imports use `.ts` extensions.
-- Scope now: env, database, migrations, errors, app. Base classes (repository/service/controller) and traits come with the first module, after owner approval.
+- Scope now: env, database, migrations, errors, app. Module base classes are in src/base (BaseRepository, BaseService, registerCrudRoutes, createBaseTable).
 - Never put app logic here. Apps import from `@codexsun/framework` only.

@@ -3,11 +3,11 @@
   "files": {
     "includes": [
       "packages/**",
+      "cxserver/**",
+      "apps/**",
+      "devkits/cx/**",
       "devkits/uiux/**",
-      "!devkits/uiux/dist/**",
-      "!devkits/uiux/node_modules/**",
       "tools/**",
-      "templates/**",
       "assist/**",
       "package.json",
       "pnpm-workspace.yaml",
@@ -15,7 +15,12 @@
       "biome.json",
       "README.md",
       "AGENTS.md",
-      ".editorconfig"
+      ".editorconfig",
+      "!**/dist",
+      "!**/node_modules",
+      "!**/.cx",
+      "!**/report*.md",
+      "!devkits/cx/templates"
     ]
   },
   "css": {

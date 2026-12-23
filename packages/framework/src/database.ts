@@ -52,6 +52,8 @@ export function createDatabase(env: DbConfig): Database {
     database: env.DB_NAME,
     connectTimeout: 8000,
     connectionLimit: 5,
+    // DATE / DATETIME come back as plain strings ("2026-12-23"), the same as the API and forms use.
+    dateStrings: true,
   });
   type Pool = NonNullable<ConstructorParameters<typeof MysqlDialect>[0]["pool"]>;
   return new Kysely<AnyTables>({ dialect: new MysqlDialect({ pool: pool as unknown as Pool }) });

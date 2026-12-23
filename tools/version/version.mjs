@@ -1,7 +1,7 @@
 import { readFile, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline/promises";
 import path from "node:path";
 import process from "node:process";
+import { createInterface } from "node:readline/promises";
 import { bumpNextVersion, describeBump } from "../version-bump.mjs";
 
 const root = process.cwd();
@@ -19,14 +19,14 @@ if (command === "append") {
   const entryOptions = {
     databaseUpdate: readArg("--database-update") ?? "No",
     note: readArg("--note") ?? "Updated foundation work.",
-    title: readArg("--title") ?? "Foundation progress"
+    title: readArg("--title") ?? "Foundation progress",
   };
   const preview = await buildChangelogAppend(entryOptions);
   const dryRun = args.includes("--dry-run");
   const yes = args.includes("--yes");
   if (dryRun && yes) throw new Error("Choose either --yes or --dry-run.");
   if (dryRun) printChangelogDryRun(preview);
-  else if (yes || await approveWrite(() => printChangelogDryRun(preview))) {
+  else if (yes || (await approveWrite(() => printChangelogDryRun(preview)))) {
     await writeFile(changelogPath, preview.content);
     console.log(`Appended changelog entry under ${preview.sectionHeader}`);
   } else console.log("Cancelled. No files changed.");
@@ -42,9 +42,10 @@ if (command === "bump") {
   const yes = args.includes("--yes");
   if (dryRun && yes) throw new Error("Choose either --yes or --dry-run.");
   if (!explicitVersion) {
-    const runBump = () => bumpNextVersion(root, title, { databaseUpdate: databaseUpdate.toLowerCase() === "yes" });
+    const runBump = () =>
+      bumpNextVersion(root, title, { databaseUpdate: databaseUpdate.toLowerCase() === "yes" });
     if (dryRun) printBumpDryRun(describeBump(root, title));
-    else if (yes || await approveWrite(() => printBumpDryRun(describeBump(root, title)))) {
+    else if (yes || (await approveWrite(() => printBumpDryRun(describeBump(root, title))))) {
       const result = runBump();
       console.log(`Version set to ${result.nextVersion}`);
     } else console.log("Cancelled. No files changed.");
@@ -54,11 +55,25 @@ if (command === "bump") {
     pkg.version = explicitVersion;
     await writeFile(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`);
     await setVersionState(explicitVersion);
-    await appendChangelogEntry({ databaseUpdate, note: `Bumped workspace version to ${explicitVersion}.`, title });
+    await appendChangelogEntry({
+      databaseUpdate,
+      note: `Bumped workspace version to ${explicitVersion}.`,
+      title,
+    });
     console.log(`Version set to ${explicitVersion}`);
   };
-  if (dryRun) console.log(`Dry run: would set package.json and changelog version state to ${explicitVersion}; no files changed.`);
-  else if (yes || await approveWrite(() => console.log(`Dry run: would set package.json and changelog version state to ${explicitVersion}; no files changed.`))) {
+  if (dryRun)
+    console.log(
+      `Dry run: would set package.json and changelog version state to ${explicitVersion}; no files changed.`,
+    );
+  else if (
+    yes ||
+    (await approveWrite(() =>
+      console.log(
+        `Dry run: would set package.json and changelog version state to ${explicitVersion}; no files changed.`,
+      ),
+    ))
+  ) {
     await applyExplicit();
   } else console.log("Cancelled. No files changed.");
   process.exit(0);
@@ -101,7 +116,7 @@ async function buildChangelogAppend({ databaseUpdate, note, title }) {
       minute: "2-digit",
       month: "2-digit",
       timeZone: "Asia/Kolkata",
-      year: "numeric"
+      year: "numeric",
     })
     .replace(",", "")
     .replace("AM", "am")
@@ -116,11 +131,15 @@ async function buildChangelogAppend({ databaseUpdate, note, title }) {
     "#### App Codebase Changes",
     "",
     `- ${note}`,
-    ""
+    "",
   ].join("\n");
 
   if (changelog.includes(sectionHeader)) {
-    return { content: changelog.replace(sectionHeader, `${sectionHeader}\n\n${entry}`), entry, sectionHeader };
+    return {
+      content: changelog.replace(sectionHeader, `${sectionHeader}\n\n${entry}`),
+      entry,
+      sectionHeader,
+    };
   }
 
   const markerIndex = changelog.indexOf("## v-");
@@ -137,8 +156,11 @@ function printChangelogDryRun(preview) {
 
 function printBumpDryRun(plan) {
   console.log(`\nDry run: version ${plan.currentVersion} -> ${plan.nextVersion}`);
-  for (const file of plan.packageFiles) console.log(`  ${file.file}: version ${file.currentVersion} -> ${file.nextVersion}`);
-  console.log(`  ${plan.changelogFile}: update version state and prepend ${plan.nextVersion} entry`);
+  for (const file of plan.packageFiles)
+    console.log(`  ${file.file}: version ${file.currentVersion} -> ${file.nextVersion}`);
+  console.log(
+    `  ${plan.changelogFile}: update version state and prepend ${plan.nextVersion} entry`,
+  );
   console.log("No files changed.\n");
 }
 

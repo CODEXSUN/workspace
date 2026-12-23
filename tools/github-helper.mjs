@@ -16,7 +16,7 @@ function run(cmd, opts = {}) {
     cwd: ROOT,
     encoding: "utf8",
     stdio,
-    ...opts
+    ...opts,
   });
 
   return result ? result.trim() : "";
@@ -28,7 +28,7 @@ function runGit(args, opts = {}) {
     cwd: ROOT,
     encoding: "utf8",
     stdio,
-    ...opts
+    ...opts,
   });
 
   return result ? result.trim() : "";
@@ -49,7 +49,7 @@ async function withPrompt(callback) {
 
   if (!process.stdin.isTTY) {
     throw new Error(
-      "Interactive terminal input is required for github:now. Run it from a terminal that accepts input."
+      "Interactive terminal input is required for github:now. Run it from a terminal that accepts input.",
     );
   }
 
@@ -73,9 +73,9 @@ function askWindowsModal(query, defaultValue = "") {
     const script = [
       "Add-Type -AssemblyName System.Windows.Forms",
       `$result = [System.Windows.Forms.MessageBox]::Show(${quotePowerShellString(
-        query.replace(/\s*\[y\/N\]:\s*$/i, "")
+        query.replace(/\s*\[y\/N\]:\s*$/i, ""),
       )}, 'GitHub Commit Review', 'YesNo', 'Question')`,
-      "if ($result -eq 'Yes') { 'yes' } else { 'no' }"
+      "if ($result -eq 'Yes') { 'yes' } else { 'no' }",
     ].join("; ");
 
     return runPowerShellModal(script);
@@ -84,8 +84,8 @@ function askWindowsModal(query, defaultValue = "") {
   const script = [
     "Add-Type -AssemblyName Microsoft.VisualBasic",
     `[Microsoft.VisualBasic.Interaction]::InputBox(${quotePowerShellString(
-      query
-    )}, 'GitHub Commit Review', ${quotePowerShellString(defaultValue)})`
+      query,
+    )}, 'GitHub Commit Review', ${quotePowerShellString(defaultValue)})`,
   ].join("; ");
 
   return runPowerShellModal(script);
@@ -94,7 +94,7 @@ function askWindowsModal(query, defaultValue = "") {
 function runPowerShellModal(script) {
   return execFileSync("powershell.exe", ["-NoProfile", "-STA", "-Command", script], {
     encoding: "utf8",
-    windowsHide: false
+    windowsHide: false,
   }).trim();
 }
 
@@ -107,7 +107,7 @@ function renderReviewBox({ fileCount, subject, version }) {
     "GitHub Commit Review",
     `Version: ${version}`,
     `Subject: ${subject}`,
-    `Files: ${fileCount}`
+    `Files: ${fileCount}`,
   ];
   const width = Math.max(...rows.map((row) => row.length)) + 4;
   const border = `+${"-".repeat(width)}+`;
@@ -141,8 +141,8 @@ async function main() {
       renderReviewBox({
         fileCount: files.length,
         subject: defaultMessage,
-        version: changelogEntry.version
-      })
+        version: changelogEntry.version,
+      }),
     );
     console.log("  Dry run only. No pull, commit, or push was performed.\n");
     return;
@@ -153,8 +153,8 @@ async function main() {
       renderReviewBox({
         fileCount: files.length,
         subject: defaultMessage,
-        version: changelogEntry.version
-      })
+        version: changelogEntry.version,
+      }),
     );
 
     const shouldBump = await ask("  Bump next version before commit? [y/N]: ");
@@ -201,7 +201,7 @@ function checkAndPull() {
     "rev-parse",
     "--abbrev-ref",
     "--symbolic-full-name",
-    "@{upstream}"
+    "@{upstream}",
   ]);
   if (!upstream) {
     console.log("\n  No upstream branch found. Skipping pull.\n");

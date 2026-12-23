@@ -19,7 +19,7 @@ const columns: EntityListColumn<User>[] = [
   label="Users"
   onView={(user) => navigate(`/users/${user.uuid}`)}
   onEdit={(user) => navigate(`/users/${user.uuid}/edit`)}
-/>
+/>;
 ```
 
 The page defaults to 100 rows and shows pagination when the total exceeds 100. The list frame contains the list; place app header and breadcrumb outside it. Use semantic tokens and preserve keyboard access.

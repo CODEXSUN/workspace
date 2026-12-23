@@ -2,5 +2,39 @@
   "generatedBy": "cx",
   "name": "texlabs",
   "port": 5050,
-  "entities": []
+  "entities": [
+    {
+      "slug": "samples",
+      "label": "Samples",
+      "singular": "Sample",
+      "fields": [
+        {
+          "name": "code",
+          "type": "text"
+        },
+        {
+          "name": "customer",
+          "type": "text"
+        },
+        {
+          "name": "received_on",
+          "type": "date"
+        },
+        {
+          "name": "status",
+          "type": "select",
+          "options": [
+            "received",
+            "testing",
+            "done"
+          ]
+        },
+        {
+          "name": "notes",
+          "type": "textarea"
+        }
+      ],
+      "kind": "module"
+    }
+  ]
 }

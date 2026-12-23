@@ -3,6 +3,7 @@ import { authMigrations } from "./auth/migrations.ts";
 import { registerAuth } from "./auth/routes.ts";
 import { seedDeskUsers } from "./auth/seed.ts";
 
+export { requireUser } from "./auth/guard.ts";
 export { authMigrations } from "./auth/migrations.ts";
 export { hashPassword, verifyPassword } from "./auth/passwords.ts";
 export { type AuthUserView, currentUser, registerAuth, SESSION_COOKIE } from "./auth/routes.ts";

@@ -30,7 +30,7 @@ try {
   execFileSync(
     "ssh-keygen",
     ["-q", "-t", "ed25519", "-C", comment, "-f", privateKeyPath, "-N", ""],
-    { stdio: ["ignore", "pipe", "pipe"] }
+    { stdio: ["ignore", "pipe", "pipe"] },
   );
 } catch (error) {
   const detail = error instanceof Error ? error.message : String(error);

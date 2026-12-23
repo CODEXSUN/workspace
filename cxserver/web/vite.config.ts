@@ -15,5 +15,10 @@ export default defineConfig({
   envPrefix: ["APP_NAME"],
   build: { outDir: "../dist/web", emptyOutDir: true },
   // web:dev only; the real app is served by the API on one port (3400).
-  server: { host: "127.0.0.1", port: 3401, strictPort: true, proxy: { "/api": "http://127.0.0.1:3400" } },
+  server: {
+    host: "127.0.0.1",
+    port: 3401,
+    strictPort: true,
+    proxy: { "/api": "http://127.0.0.1:3400" },
+  },
 });

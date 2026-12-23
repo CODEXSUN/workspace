@@ -38,7 +38,8 @@ export async function createApp({
       // so a new deploy shows up at once.
       setHeaders: (reply, path) => {
         const file = path.replaceAll("\\", "/");
-        if (file.includes("/assets/")) reply.header("cache-control", "public, max-age=31536000, immutable");
+        if (file.includes("/assets/"))
+          reply.header("cache-control", "public, max-age=31536000, immutable");
         else if (file.endsWith(".html")) reply.header("cache-control", "no-cache");
         else reply.header("cache-control", "public, max-age=3600");
       },

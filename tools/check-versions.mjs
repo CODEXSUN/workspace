@@ -13,7 +13,7 @@ const WINDOWS_TAURI_CONFIG = join(
   "platform",
   "windows",
   "src-tauri",
-  "tauri.conf.json"
+  "tauri.conf.json",
 );
 const WINDOWS_CARGO_MANIFEST = join(ROOT, "apps", "platform", "windows", "src-tauri", "Cargo.toml");
 
@@ -33,7 +33,7 @@ function checkVersions(rootDir) {
     const pkg = readJson(file);
     if (String(pkg.version) !== rootVersion) {
       failures.push(
-        `${relative(rootDir, file)} version is ${pkg.version}; expected ${rootVersion}.`
+        `${relative(rootDir, file)} version is ${pkg.version}; expected ${rootVersion}.`,
       );
     }
   }
@@ -47,7 +47,7 @@ function checkVersions(rootDir) {
     const rootLock = lock.packages?.[""];
     if (rootLock?.version && String(rootLock.version) !== rootVersion) {
       failures.push(
-        `package-lock root package version is ${rootLock.version}; expected ${rootVersion}.`
+        `package-lock root package version is ${rootLock.version}; expected ${rootVersion}.`,
       );
     }
   }
@@ -76,7 +76,7 @@ function checkVersions(rootDir) {
     const packageVersion = String(readJson(WINDOWS_TAURI_CONFIG).version ?? "");
     if (packageVersion !== rootVersion) {
       failures.push(
-        `Windows tauri.conf.json version is ${packageVersion}; expected ${rootVersion}.`
+        `Windows tauri.conf.json version is ${packageVersion}; expected ${rootVersion}.`,
       );
     }
   }
@@ -86,7 +86,7 @@ function checkVersions(rootDir) {
     const packageVersion = cargoManifest.match(/^version\s*=\s*"([^"]+)"/mu)?.[1];
     if (packageVersion !== rootVersion) {
       failures.push(
-        `Windows Cargo.toml version is ${packageVersion ?? "missing"}; expected ${rootVersion}.`
+        `Windows Cargo.toml version is ${packageVersion ?? "missing"}; expected ${rootVersion}.`,
       );
     }
   }
@@ -98,13 +98,13 @@ function checkVersions(rootDir) {
         .split(/\r?\n/u)
         .map((line) => line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/u))
         .filter(Boolean)
-        .map((match) => [match[1], match[2]])
+        .map((match) => [match[1], match[2]]),
     );
     for (const key of [
       "CXAPP_VERSION",
       "BILLING_STACK_API_IMAGE_TAG",
       "BILLING_STACK_WEB_IMAGE_TAG",
-      "BILLING_STACK_MIGRATIONS_IMAGE_TAG"
+      "BILLING_STACK_MIGRATIONS_IMAGE_TAG",
     ]) {
       if (values[key] !== rootVersion) {
         failures.push(`.container/deploy.env.sample ${key} must be ${rootVersion}.`);
@@ -114,7 +114,7 @@ function checkVersions(rootDir) {
 
   return {
     failures,
-    rootVersion
+    rootVersion,
   };
 }
 
