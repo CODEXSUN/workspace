@@ -7,6 +7,7 @@ import { fail, render, slug, title } from "./core/text.ts";
 import type { AppConfig } from "./core/types.ts";
 import { askPrefix, normalizePrefix } from "./db-commands.ts";
 import { moduleRegistry } from "./make-module.ts";
+import { webRoutes } from "./make-page.ts";
 
 /** cx make app <app>: a standalone app from templates/app (server, web, site, login, desks). */
 
@@ -117,7 +118,9 @@ export async function makeApp(
     if (path.endsWith("_template.md")) continue;
     const posix = path.replaceAll("\\", "/");
     // Files the app owns after creation are never overwritten: generated routes and the quotes list.
-    const owned = ["web/src/generated/routes.tsx", "web/src/data/quotes.json"];
+    // generated/routes.tsx is rendered from cx.app.json below (same renderer as make module/page).
+    if (posix === "web/src/generated/routes.tsx") continue;
+    const owned = ["web/src/data/quotes.json"];
     if (owned.includes(posix) && existsSync(join(appRoot, path))) continue;
     // Dot-files are stored without the dot in the template (env.example → .env.example).
     const target = posix === "env.example" ? ".env.example" : path;
@@ -157,6 +160,11 @@ export async function makeApp(
       `${JSON.stringify({ ...manifest, generatedBy: "cx", port: options.port, prefix }, null, 2)}\n`,
     );
   }
+  // cx owns the menu routes: always rendered from the app's entities (none for a new app).
+  plan.set(
+    join(appRoot, "web/src/generated/routes.tsx"),
+    await webRoutes(existing ?? { name: appSlug, port: options.port, prefix, entities: [] }),
+  );
   const workspacePath = join(root, "pnpm-workspace.yaml");
   const workspace = await readFile(workspacePath, "utf8");
   if (!/^\s*- apps\/\*/mu.test(workspace))

@@ -82,7 +82,8 @@ export async function writePlan(
       : {};
   const key = (path: string) => relative(root, path).replaceAll("\\", "/");
   for (const [path, raw] of plan) {
-    const content = tidy(path, raw);
+    // Templates may be checked out with CRLF (git on Windows): compare and write LF only.
+    const content = tidy(path, raw.replaceAll("\r\n", "\n"));
     const exists = existsSync(path);
     const current = exists ? await readFile(path, "utf8") : undefined;
     if (current?.replaceAll("\r\n", "\n") === content) {
