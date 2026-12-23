@@ -30,3 +30,4 @@ report*.md
 # Design source files stay out of git; only the default logos (used by cx make app) are kept
 /designer/*
 !/designer/cx/
+/apps/logicx-app/
