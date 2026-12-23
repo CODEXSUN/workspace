@@ -8,14 +8,15 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  contentWidthClass,
   Code2,
   Database,
-  darkBrandLogo,
   Layers3,
-  lightBrandLogo,
-  Shield,
+  poweredByLabel,
+  ShieldCheck,
 } from "@codexsun/ui/web";
 import { useEffect, useState } from "react";
+import { brand } from "./brand.ts";
 
 type Health = { status: "ok" | "degraded"; version: string; database: "ok" | "down"; uptime: number };
 
@@ -69,13 +70,13 @@ export function LandingPage() {
   const dbOk = failed ? false : health ? health.database === "ok" : null;
 
   return (
-    <div data-cx="landing-page" className="flex min-h-svh flex-col bg-background text-foreground">
+    <div data-cx="landing-page" className="@container flex min-h-svh flex-col bg-background text-foreground">
       <header className="border-b">
-        <div className="mx-auto flex h-14 w-full max-w-6xl items-center justify-between px-4">
+        <div className={`${contentWidthClass} flex h-14 items-center justify-between`}>
           <a href="/" className="flex items-center gap-2 font-semibold">
-            <img alt="Codexsun logo" className="size-6 dark:hidden" src={lightBrandLogo} />
-            <img alt="Codexsun logo" className="hidden size-6 dark:block" src={darkBrandLogo} />
-            Codexsun
+            <img alt={`${brand.name} logo`} className="size-6 dark:hidden" src={brand.logoSrc} />
+            <img alt={`${brand.name} logo`} className="hidden size-6 dark:block" src={brand.logoDarkSrc} />
+            {brand.name}
           </a>
           <nav className="flex items-center gap-1">
             <Button asChild variant="ghost" size="sm">
@@ -88,7 +89,7 @@ export function LandingPage() {
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-6xl flex-1 gap-12 px-4 py-16">
+      <main className={`${contentWidthClass} grid flex-1 gap-12 py-16`}>
         <section className="grid items-center gap-10 lg:grid-cols-[1fr_22rem]">
           <div className="grid gap-5">
             <Badge variant="outline" className="w-fit">
@@ -140,9 +141,9 @@ export function LandingPage() {
       </main>
 
       <footer className="border-t">
-        <div className="mx-auto flex h-12 w-full max-w-6xl items-center justify-between px-4 text-sm text-muted-foreground">
+        <div className={`${contentWidthClass} flex h-12 items-center justify-between text-sm text-muted-foreground`}>
           <span className="flex items-center gap-2">
-            <Shield className="size-4" /> Powered by Codexsun
+            <ShieldCheck className="size-4" /> {poweredByLabel()}
           </span>
           <span>v{health?.version ?? "1.0.1"}</span>
         </div>

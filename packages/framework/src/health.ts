@@ -24,7 +24,12 @@ export function registerHealth(app: FastifyInstance, db: Database, version: stri
     },
     async () => {
       const database = (await pingDatabase(db)) ? "ok" : "down";
-      return { status: database === "ok" ? "ok" : "degraded", version, database, uptime: Math.round(process.uptime()) };
+      return {
+        status: database === "ok" ? "ok" : "degraded",
+        version,
+        database,
+        uptime: Math.round(process.uptime()),
+      };
     },
   );
 }

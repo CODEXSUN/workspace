@@ -1,16 +1,25 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
 
-// `pnpm build` writes web/dist, which the API serves on one port ({{PORT}}).
+// `pnpm build` writes dist/web (pages) and dist/api (server); the server serves both on one port ({{PORT}}).
 // `pnpm web:dev` is optional hot reload on {{PORT}}+1 with /api proxied to the server.
 export default defineConfig({
   root,
   plugins: [react(), tailwindcss()],
-  build: { outDir: "dist", emptyOutDir: true },
+  // Logos and favicon live in web/src/public/logo/ and are served at /logo/...
+  publicDir: "src/public",
+  // App version (from package.json) for the status bar.
+  define: { __APP_VERSION__: JSON.stringify(pkg.version) },
+  // Read the app root .env; only APP_NAME is exposed to the browser (never DB settings).
+  envDir: "..",
+  envPrefix: ["APP_NAME"],
+  build: { outDir: "../dist/web", emptyOutDir: true },
   server: {
     host: "127.0.0.1",
     port: {{PORT}} + 1,

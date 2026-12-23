@@ -1,12 +1,17 @@
 import { PlusIcon } from "lucide-react";
 import {
+  AppSettingsPage,
   Button,
   MainLayout,
   type MainLayoutNavigationSection,
+  poweredByLabel,
   UpsertFormSave,
   useAuth,
   WorkspaceCanvas,
 } from "@codexsun/ui/web";
+import { useState } from "react";
+import { brand } from "../brand.ts";
+import quotes from "../data/quotes.json";
 import { resolveGeneratedRoute } from "../generated/routes.tsx";
 import { navigate } from "../navigation.ts";
 import type { DeskConfig } from "./types.ts";
@@ -18,6 +23,8 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   const auth = useAuth();
   const inner = path.slice(desk.base.length) || "/";
   const page = desk.pages.find((item) => inner === item.path || inner.startsWith(`${item.path}/`));
+  // Every desk has Settings (theme, palette, density) from the footer button, even if its menu does not list it.
+  const settings = inner === "/settings";
   const route = resolveGeneratedRoute(inner);
   const go = (to: string) => () => navigate(`${desk.base}${to}` || "/");
 
@@ -26,15 +33,15 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
     label: section,
     icon: desk.pages.find((item) => item.section === section)?.icon,
     items: desk.pages
-      .filter((item) => item.section === section && item.label !== "Settings")
+      .filter((item) => item.section === section)
       .map((item) => ({ label: item.label, icon: item.icon, active: item === page, onSelect: go(item.path) })),
   }));
 
-  const selected = page?.label ?? OVERVIEW;
+  const selected = settings ? "Settings" : (page?.label ?? OVERVIEW);
   const formMode = route?.kind === "form";
   const breadcrumbs = [
     { label: desk.title, href: desk.base || "/" },
-    ...(page ? [{ label: page.label }] : []),
+    ...(settings ? [{ label: "Settings" }] : page ? [{ label: page.label }] : []),
     ...(formMode && route ? [{ label: route.id ? "Edit" : `New ${route.entity.singular}` }] : []),
   ];
   const actions = route
@@ -49,7 +56,8 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
 
   return (
     <MainLayout
-      applicationName="{{APP_NAME}}"
+      applicationName={desk.title}
+      companyBrand={{ name: brand.name, logoSrc: brand.logoSrc, logoDarkSrc: brand.logoDarkSrc }}
       appItems={[]}
       homeHref={desk.base || "/"}
       navigation={navigation}
@@ -65,11 +73,14 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       onLogout={auth.signOut}
       headerBreadcrumbs={breadcrumbs}
       headerActions={actions}
-      statusLabel="Powered by Codexsun"
+      statusLabel={poweredByLabel()}
       statusWorkspace={desk.title}
+      versionLabel={`v${__APP_VERSION__}`}
     >
       <WorkspaceCanvas>
-        {route ? (
+        {settings ? (
+          <AppSettingsPage />
+        ) : route ? (
           formMode ? (
             <route.entity.FormPage key={`${route.entity.slug}-${route.id ?? "new"}`} />
           ) : (
@@ -78,20 +89,28 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
         ) : page ? (
           <PendingPage title={page.label} />
         ) : (
-          <OverviewPage desk={desk} />
+          <OverviewPage />
         )}
       </WorkspaceCanvas>
     </MainLayout>
   );
 }
 
-function OverviewPage({ desk }: { desk: DeskConfig }) {
+function greeting(hour = new Date().getHours()) {
+  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+}
+
+/** Overview: greeting by time of day + a random quote of the day from data/quotes.json (new one on each load). */
+function OverviewPage() {
   const { user } = useAuth();
+  const [quote] = useState(() => quotes.quotes[Math.floor(Math.random() * quotes.quotes.length)] ?? "");
   return (
     <section data-cx="desk.overview" className="grid gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">Welcome, {user?.name ?? "User"}</h1>
-      <p className="text-sm text-muted-foreground">
-        {desk.title} desk. {desk.pages.length ? "Pick a page from the menu." : "No modules yet."}
+      <h1 className="text-2xl font-semibold tracking-tight">
+        {greeting()}, {user?.name ?? "User"}
+      </h1>
+      <p data-cx="desk.quote" className="text-sm text-muted-foreground">
+        {quote}
       </p>
     </section>
   );

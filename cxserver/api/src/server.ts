@@ -1,3 +1,3 @@
 import { startServer } from "@codexsun/framework";
 
-await startServer({ name: "cxserver", root: new URL("../../", import.meta.url) });
+await startServer({ root: new URL("../../", import.meta.url) });

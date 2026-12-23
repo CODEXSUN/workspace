@@ -6,8 +6,8 @@
   "description": "{{APP_NAME}}: standalone codexsun app (API + web on one port).",
   "scripts": {
     "dev": "vite build --config web/vite.config.ts && node --watch api/src/server.ts",
-    "build": "vite build --config web/vite.config.ts",
-    "start": "node api/src/server.ts",
+    "build": "vite build --config web/vite.config.ts && tsc -p api/tsconfig.build.json",
+    "start": "node dist/api/server.js",
     "web:dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json"
   },

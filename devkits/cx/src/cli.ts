@@ -92,7 +92,24 @@ async function writePlan(plan: Map<string, string>, dryRun: boolean, force: bool
   if (!changes.length) console.log("No changes.");
 }
 
-async function makeApp(name: string, options: { port: number; dryRun: boolean; force: boolean }) {
+/**
+ * Logos come from designer/: the app's own folder (designer/<app> or --logo <folder>) when it has logo.svg,
+ * otherwise the Codexsun default in designer/cx. A missing logo-dark.svg / favicon.svg falls back to logo.svg.
+ */
+function logoPlan(appSlug: string, logoFolder: string | undefined) {
+  const designer = join(root, "designer");
+  const custom = join(designer, logoFolder ?? appSlug);
+  const source = existsSync(join(custom, "logo.svg")) ? custom : join(designer, "cx");
+  if (!existsSync(join(source, "logo.svg"))) fail(`No logo.svg in ${source}. Add designer/cx/logo.svg (the default).`);
+  const pick = (file: string) => (existsSync(join(source, file)) ? join(source, file) : join(source, "logo.svg"));
+  return {
+    source,
+    custom: source === custom,
+    files: { "logo.svg": pick("logo.svg"), "logo-dark.svg": pick("logo-dark.svg"), "favicon.svg": pick("favicon.svg") },
+  };
+}
+
+async function makeApp(name: string, options: { port: number; dryRun: boolean; force: boolean; logo?: string }) {
   const appSlug = slug(name);
   if (options.port < 1 || options.port > 65535) fail("Port must be between 1 and 65535.");
   const appRoot = join(root, "apps", appSlug);
@@ -115,12 +132,22 @@ async function makeApp(name: string, options: { port: number; dryRun: boolean; f
   for (const file of await walk(join(templateRoot, "app"))) {
     const path = relative(join(templateRoot, "app"), file);
     const posix = path.replaceAll("\\", "/");
-    if (posix === "web/src/generated/routes.tsx" && existsSync(join(appRoot, path))) continue;
+    // Files the app owns after creation are never overwritten: generated routes and the quotes list.
+    const owned = ["web/src/generated/routes.tsx", "web/src/data/quotes.json"];
+    if (owned.includes(posix) && existsSync(join(appRoot, path))) continue;
     // Dot-files are stored without the dot in the template (env.example → .env.example).
     const target = posix === "env.example" ? ".env.example" : path;
     plan.set(join(appRoot, target), render(await readFile(file, "utf8"), values));
   }
-  const skills = "# Skills\n\n- [ListPage](patterns/list-page.md)\n- [UpsertForm](patterns/upsert-form.md)\n";
+  const logos = logoPlan(appSlug, options.logo);
+  for (const [file, from] of Object.entries(logos.files)) {
+    const target = join(appRoot, "web/src/public/logo", file);
+    // Keep a logo the app already has (a custom one set later is never overwritten).
+    if (existsSync(target)) continue;
+    plan.set(target, await readFile(from, "utf8"));
+  }
+  console.log(`logos: ${logos.custom ? "custom" : "default (cx)"} from ${relative(root, logos.source)}`);
+  const skills = "# Skills\n\n- [ListPage](patterns/list-page.md)\n- [UpsertForm](patterns/upsert-form.md)\n- All UI parts (by UI ID): packages/ui/assist/SKILLS.md · find one: `pnpm cx ui find <ID or name>`\n- New app walkthrough: mcp/docs/05-tools/new-app.md\n";
   plan.set(join(appRoot, "assist/SKILLS.md"), skills);
   for (const pattern of ["list-page", "upsert-form"]) {
     const source = join(root, `packages/ui/assist/patterns/${pattern}.md`);
@@ -210,7 +237,7 @@ async function makePage(appName: string, entityName: string, fieldsArg: string, 
 }
 
 function parseOptions(args: string[]) {
-  const options = { dryRun: false, force: false, port: 5173 };
+  const options: { dryRun: boolean; force: boolean; port: number; logo?: string } = { dryRun: false, force: false, port: 5173 };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
@@ -221,6 +248,8 @@ function parseOptions(args: string[]) {
       if (!Number.isInteger(value)) fail("--port requires an integer.");
       options.port = value;
     } else if (arg.startsWith("--port=")) options.port = Number(arg.slice(7));
+    else if (arg === "--logo") options.logo = args[++index];
+    else if (arg.startsWith("--logo=")) options.logo = arg.slice(7);
     else positional.push(arg);
   }
   return { options, positional };
@@ -241,7 +270,7 @@ async function run() {
     for (const item of uiRegistry) console.log(`${item.id}  ${item.group}  ${item.name}  ${item.importPath}`);
     return;
   }
-  if (positional[0] !== "make") fail("Usage: pnpm cx make app <name> [--port N] | make page <app> <entity> --fields \"name:text\" | pnpm cx list");
+  if (positional[0] !== "make") fail("Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make page <app> <entity> --fields \"name:text\" | pnpm cx list");
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "page" && positional[2] && positional[3]) {
     const args = process.argv.slice(2);
@@ -249,7 +278,7 @@ async function run() {
     if (fieldsIndex < 0 || !args[fieldsIndex + 1]) fail("make page requires --fields \"name:text,email:email\".");
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
-  fail("Usage: pnpm cx make app <name> [--port N] | make page <app> <entity> --fields \"name:text\" | pnpm cx list");
+  fail("Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make page <app> <entity> --fields \"name:text\" | pnpm cx list");
 }
 
 run().catch((error: unknown) => {

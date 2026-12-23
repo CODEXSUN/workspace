@@ -3,6 +3,8 @@ import { z } from "zod";
 
 /** Every server reads the same env shape. Dev values live in .env (never committed). */
 export const EnvSchema = z.object({
+  /** Display name of the app (logs, API title, login page, top menu, tab title). */
+  APP_NAME: z.string().min(1),
   HOST: z.string().default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3400),
   DB_HOST: z.string().default("127.0.0.1"),
