@@ -38,6 +38,12 @@ Start at level 1. Go down a level only when the one above cannot do it. Each lev
 Files made at levels 3 and 4 are created once and never replaced; regenerating the module keeps them wired.
 Example of levels 3 + 4 in use: `apps/texlabs/api/src/modules/users/users.routes.ts` (`/api/users/stats`, `reset-password`).
 
+## Locked (D035)
+
+This is the only module pattern. AI and people make modules with `cx make module`, change tables with
+`cx make migration <app> <m> <name>`, and keep `pnpm cx check <app>` green. The rules: `apps/<app>/assist/AGENT.md`.
+A rule may be skipped on one line only, with a reason: `// cx-allow: <reason>`.
+
 ## What every module gets without writing code
 
 - **Common fields** on every table: `id` (internal), `uuid` (8 letters/digits, public), `is_active`, `created_by`,

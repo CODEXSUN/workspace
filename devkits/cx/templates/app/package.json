@@ -10,7 +10,8 @@
     "start": "node dist/api/server.js",
     "web:dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json",
-    "test": "node --test \"api/src/modules/**/*.test.ts\""
+    "test": "node --test \"api/src/modules/**/*.test.ts\"",
+    "check": "pnpm --dir ../.. cx check {{APP_SLUG}}"
   },
   "dependencies": {
     "@codexsun/contracts": "workspace:*",

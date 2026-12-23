@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { uiRegistry } from "../../../packages/ui/src/registry.ts";
 import { runUiFind } from "../commands/ui-find.mjs";
+import { checkApp } from "./check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const templateRoot = join(root, "devkits/cx/templates");
@@ -41,6 +42,10 @@ type EntityConfig = {
   routes?: boolean;
   /** Has its own <module>.repository.ts with its own queries (--repository). Kept on regenerate. */
   repository?: boolean;
+  /** Fixed migration number (101, 102 …), given once when the module is made and never reused or changed. */
+  order?: number;
+  /** Later migrations of this module, in order (cx make migration): "002_add_gst_no". */
+  migrations?: string[];
 };
 
 const DESKS: DeskKey[] = ["user", "admin", "sa"];
@@ -123,7 +128,9 @@ async function publishStubs(appName: string) {
   }
 }
 
-const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+/** Hash of a file with line endings ignored (git on Windows may turn LF into CRLF). */
+const hash = (text: string) =>
+  createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex");
 
 /**
  * Writes the plan. With a manifest (apps/<app>/.cx/generated.json) --force only replaces files that are still exactly
@@ -170,7 +177,7 @@ async function writePlan(
     const content = tidy(path, raw);
     const exists = existsSync(path);
     const current = exists ? await readFile(path, "utf8") : undefined;
-    if (current === content) {
+    if (current?.replaceAll("\r\n", "\n") === content) {
       if (manifestPath) manifest[key(path)] = hash(content);
       continue;
     }
@@ -356,6 +363,11 @@ async function makeApp(
     const manifest = JSON.parse(await readFile(manifestPath, "utf8")) as AppConfig & {
       generatedBy?: string;
     };
+    // The app's own modules stay registered: the registry is built from cx.app.json, never from the template.
+    plan.set(
+      join(appRoot, "api/src/modules/index.ts"),
+      await moduleRegistry(appRoot, appSlug, manifest),
+    );
     plan.set(
       manifestPath,
       `${JSON.stringify({ ...manifest, generatedBy: "cx", port: options.port }, null, 2)}\n`,
@@ -598,6 +610,101 @@ function moduleField(field: Field, model: string) {
   }
 }
 
+/**
+ * The module registry (api/src/modules/index.ts), owned by cx. Migration names never change once given:
+ * each module keeps its number (order) for life, so removing or adding a module never re-runs anything.
+ */
+async function moduleRegistry(appRoot: string, appSlug: string, config: AppConfig) {
+  const modules = config.entities.filter((item) => item.kind === "module");
+  const taken = new Set(modules.map((item) => item.order).filter(Boolean));
+  for (const [index, item] of modules.entries()) {
+    if (item.order) continue;
+    let order = 101 + index;
+    while (taken.has(order)) order += 1;
+    item.order = order;
+    taken.add(order);
+  }
+  const key = (item: EntityConfig) => `${item.order}_${snake(appSlug)}_${snake(item.slug)}`;
+  const later = (item: EntityConfig) =>
+    (item.migrations ?? []).map((name) => ({
+      name,
+      alias: `${camel(item.slug)}Migration${name.slice(0, 3)}`,
+    }));
+  return stub(appRoot, "module", "registry", {
+    MODULE_IMPORTS: modules
+      .map((item) =>
+        [
+          `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";`,
+          ...later(item).map(
+            ({ name, alias }) =>
+              `import { migration as ${alias} } from "./${item.slug}/migrations/${name}.ts";`,
+          ),
+          `import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`,
+          `import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`,
+        ].join("\n"),
+      )
+      .join("\n"),
+    MODULE_SEEDS: modules
+      .map(
+        (item) =>
+          `  "${800 + Number(item.order)}_seed_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Seed,`,
+      )
+      .join("\n"),
+    MODULE_MIGRATIONS: modules
+      .flatMap((item) => [
+        `  "${key(item)}": ${camel(item.slug)}Migration,`,
+        ...later(item).map(({ name, alias }) => `  "${key(item)}_${name}": ${alias},`),
+      ])
+      .join("\n"),
+    MODULE_LIST: modules.map((item) => `  ${camel(item.slug)}Module,`).join("\n"),
+  });
+}
+
+/**
+ * cx make migration <app> <module> <name>: the only way to change a module's table after its first migration ran.
+ * Writes api/src/modules/<m>/migrations/NNN_<name>.ts and lists it in the registry (never edit the registry by hand).
+ */
+async function makeMigration(
+  appName: string,
+  moduleName: string,
+  name: string,
+  options: { dryRun: boolean; force: boolean },
+) {
+  const appSlug = slug(appName);
+  const moduleSlug = slug(moduleName);
+  const appRoot = join(root, "apps", appSlug);
+  const configPath = join(appRoot, "cx.app.json");
+  if (!existsSync(configPath)) fail(`App ${appSlug} does not exist.`);
+  const config = JSON.parse(await readFile(configPath, "utf8")) as AppConfig;
+  const entity = config.entities.find((item) => item.slug === moduleSlug && item.kind === "module");
+  if (!entity)
+    fail(`Module ${moduleSlug} is not in ${appSlug}. Make it first: pnpm cx make module …`);
+  const step = snake(name);
+  if (!/^[a-z][a-z0-9_]*$/u.test(step)) fail("Migration name: words like add_gst_no.");
+  entity.migrations ??= [];
+  const file = `${String(entity.migrations.length + 2).padStart(3, "0")}_${step}`;
+  entity.migrations.push(file);
+  const plan = new Map<string, string>();
+  plan.set(
+    join(appRoot, "api/src/modules", moduleSlug, "migrations", `${file}.ts`),
+    await stub(appRoot, "module", "migration-change", {
+      TABLE: entity.table ?? `${snake(appSlug)}_${snake(moduleSlug)}`,
+      STEP: file,
+      ENTITY_SLUG: moduleSlug,
+    }),
+  );
+  plan.set(
+    join(appRoot, "api/src/modules/index.ts"),
+    await moduleRegistry(appRoot, appSlug, config),
+  );
+  plan.set(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
+  if (!options.dryRun)
+    console.log(
+      `migration ${file} for ${moduleSlug}: add the columns, update the contract (field.*), list and form, then restart.`,
+    );
+}
+
 async function makeModule(
   appName: string,
   entityName: string,
@@ -760,34 +867,9 @@ async function makeModule(
   );
   if (withRepository && !existsSync(repositoryFile))
     plan.set(repositoryFile, await stub(appRoot, "module", "repository", values));
-  // Module registry (api) — numbered migrations in cx.app.json order, starting at 101.
-  const modules = config.entities.filter((item) => item.kind === "module");
   plan.set(
     join(appRoot, "api/src/modules/index.ts"),
-    await stub(appRoot, "module", "registry", {
-      MODULE_IMPORTS: modules
-        .map((item) =>
-          [
-            `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";`,
-            `import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`,
-            `import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`,
-          ].join("\n"),
-        )
-        .join("\n"),
-      MODULE_SEEDS: modules
-        .map(
-          (item, index) =>
-            `  "${901 + index}_seed_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Seed,`,
-        )
-        .join("\n"),
-      MODULE_MIGRATIONS: modules
-        .map(
-          (item, index) =>
-            `  "${101 + index}_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Migration,`,
-        )
-        .join("\n"),
-      MODULE_LIST: modules.map((item) => `  ${camel(item.slug)}Module,`).join("\n"),
-    }),
+    await moduleRegistry(appRoot, appSlug, config),
   );
   plan.set(join(appRoot, "web/src/generated/routes.tsx"), await webRoutes(config));
   plan.set(configPath, `${JSON.stringify(config, null, 2)}\n`);
@@ -859,11 +941,17 @@ async function run() {
     console.log("module/registry.stub  ->  apps/<app>/api/src/modules/index.ts");
     return;
   }
+  if (positional[0] === "check" && positional[1]) {
+    if (checkApp(root, slug(positional[1]))) process.exitCode = 1;
+    return;
+  }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | check <app> | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
+  if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])
+    return makeMigration(positional[2], positional[3], positional[4], options);
   if (positional[1] === "module" && positional[2] && positional[3]) {
     const args = process.argv.slice(2);
     const fieldsIndex = args.indexOf("--fields");
@@ -879,7 +967,7 @@ async function run() {
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
   fail(
-    'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | pnpm cx list',
+    'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | check <app> | pnpm cx list',
   );
 }
 

@@ -1,0 +1,10 @@
+import { column, extendTable, type Migration } from "@codexsun/framework";
+
+/**
+ * {{STEP}} for {{ENTITY_SLUG}} ({{TABLE}}): list the NEW columns with column.* — existing columns are never changed.
+ * Then add the same fields to the contract (field.*), the list columns and the form. Never edit this file after it has run.
+ */
+export const migration: Migration = (db) =>
+  extendTable(db, "{{TABLE}}", [
+    // column.text("gst_no"),
+  ]);
