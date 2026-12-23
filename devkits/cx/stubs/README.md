@@ -14,11 +14,29 @@ An app can take its own copy: `pnpm cx stub publish <app>` → `apps/<app>/stubs
 | module/migration.stub | `<m>.migration.ts` — `createTable` (common columns are added for you) | add a new migration instead |
 | module/migration-extend.stub | `<m>.migration.ts` when `--table` is used — adds only missing columns | add a new migration instead |
 | module/seed.stub | `<m>.seed.ts` — 3 sample rows, runs once, development only, through the service | **yes, your sample data** |
+| module/routes.stub | `<m>.routes.ts` with `--routes` — extra routes (e.g. a user's teams), made once | **yes, yours** |
+| module/repository.stub | `<m>.repository.ts` with `--repository` — your own queries (Kysely or SQL), made once | **yes, yours** |
 | module/test.stub | `<m>.test.ts` — contract + permissions test | add tests |
 | module/web-api.stub | `web/src/modules/<m>/api.ts` — typed client (one line, `resourceClient`) | no |
 | module/list-page.stub | `list.page.tsx` — ListPage UI-301 | columns |
 | module/form-page.stub | `form.page.tsx` — UpsertForm UI-401 | layout |
 | module/registry.stub | `api/src/modules/index.ts` — modules, migrations, seeds | never (cx owns it) |
+
+## Levels: take over only what you need
+
+Start at level 1. Go down a level only when the one above cannot do it. Each level keeps everything above it working
+(permissions, history, transactions).
+
+| Level | Where | Use it for |
+|---|---|---|
+| 1. Definition | `<m>.module.ts` — `defineModule({ … })` | table, desk, search columns, behaviours. Most modules stop here. |
+| 2. Rules | `<m>.service.ts` — override `beforeCreate` / `beforeUpdate` / `beforeDelete` / `afterSave` | checks, defaults, "still in use" — runs inside the transaction. Has `this.repo` and `this.db`. |
+| 3. Routes | `<m>.routes.ts` (`--routes`) | new endpoints: `app.get/post(…, { preHandler: can("view") })`; `can("<m>.<new>")` makes a new permission. Gets `service`, `repo`, `db`, `actor`. |
+| 4. Queries | `<m>.repository.ts` (`--repository`) | your own queries: `this.db.selectFrom(this.table)…`, `this.toRecord(row)`. |
+| 5. Raw SQL | anywhere you have `db` | `sql\`…\`.execute(db)` from `@codexsun/framework` — for reports and anything special. |
+
+Files made at levels 3 and 4 are created once and never replaced; regenerating the module keeps them wired.
+Example of levels 3 + 4 in use: `apps/texlabs/api/src/modules/users/users.routes.ts` (`/api/users/stats`, `reset-password`).
 
 ## What every module gets without writing code
 
@@ -32,7 +50,7 @@ An app can take its own copy: `pnpm cx stub publish <app>` → `apps/<app>/stubs
 - **Behaviours** (one line in the module): `hashesPassword("password")`; more come as needed.
 
 Placeholders: APP_SLUG, ENTITY_SLUG, ENTITY_LABEL, SINGULAR_LABEL, MODEL_NAME, COMPONENT_NAME, CAMEL, TABLE, DESK,
-SCHEMA_FIELDS, COLUMNS_BUILD, COLUMN_SPECS, SEARCHABLE, BEHAVIOURS, SAMPLE_INPUT, SEED_ROWS, LIST_COLUMNS, FORM_FIELDS,
+REPOSITORY_IMPORT, REPOSITORY_OPTION, ROUTES_IMPORT, ROUTES_OPTION, SCHEMA_FIELDS, COLUMNS_BUILD, COLUMN_SPECS, SEARCHABLE, BEHAVIOURS, SAMPLE_INPUT, SEED_ROWS, LIST_COLUMNS, FORM_FIELDS,
 INITIAL_VALUES.
 
 ## Options (`cx make module <app> <module> --fields "…" [options]`)
@@ -41,6 +59,8 @@ INITIAL_VALUES.
 |---|---|
 | `--desk user\|admin\|sa` | which desk menu shows it. Access is by permissions, not by desk. Default user (/app). |
 | `--table <name>` | use an existing table (e.g. `cx_users`); the migration only adds missing columns. |
+| `--routes` | adds `<m>.routes.ts` (level 3). Kept on regenerate. |
+| `--repository` | adds `<m>.repository.ts` (level 4). Kept on regenerate. |
 | field `password` | write-only: `hashesPassword` stores `<name>_hash`, never listed or returned; blank on edit keeps the old one. |
 
 Example (Users on the sign-in accounts): `pnpm cx make module texlabs users --table cx_users --desk admin --fields "name:text,email:email,role:select(user|admin|sa),status:select(active|inactive),password:password"`

@@ -33,6 +33,16 @@ export class Service<T extends BaseRecord> implements IService<T> {
     this.deps = deps;
   }
 
+  /** The module's repository (its own class when the module has one). */
+  protected get repo(): Repository<T> {
+    return this.deps.repo;
+  }
+
+  /** The database, for any query (Kysely: this.db.selectFrom(...), or sql`...`). */
+  protected get db(): Database {
+    return this.deps.db;
+  }
+
   list(query: ListQuery): Promise<ListResult<T>> {
     return this.deps.repo.list(query);
   }

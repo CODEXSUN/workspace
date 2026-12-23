@@ -38,9 +38,20 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     this.searchable = searchable;
   }
 
+  /** A database row → the record the API returns (hides id, deleted_at, password hashes). Use it in your own queries. */
+  protected toRecord(row: Row): T {
+    return toRecord<T>(row);
+  }
+
   /** The same repository working inside a transaction. */
-  withDb(db: MigrationDb): Repository<T> {
-    return new Repository<T>(db, this.table, this.searchable);
+  withDb(db: MigrationDb): this {
+    // Same class as this one, so a module's own repository (with its own queries) keeps working in transactions.
+    const Own = this.constructor as new (
+      db: MigrationDb,
+      table: string,
+      searchable: string[],
+    ) => this;
+    return new Own(db, this.table, this.searchable);
   }
 
   async list(query: ListQuery = {}): Promise<ListResult<T>> {

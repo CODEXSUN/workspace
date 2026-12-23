@@ -26,7 +26,8 @@ const ListQuerySchema = z.object({
 const RestoreBody = z.object({ version: z.string().max(8).optional() }).default({});
 
 const uuidOf = (request: FastifyRequest) => (request.params as { uuid: string }).uuid;
-const actorOf = (request: FastifyRequest): Actor => {
+/** Who is calling (set by the permission check). 401 when nobody is signed in. */
+export const actorOf = (request: FastifyRequest): Actor => {
   if (!request.actor) throw new HttpError(401, "signed-out", "Please sign in.");
   return request.actor;
 };

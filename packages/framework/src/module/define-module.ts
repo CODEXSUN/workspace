@@ -1,18 +1,40 @@
 import { type BaseRecord, modulePermissions, permission } from "@codexsun/contracts";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import {
+  type Actor,
   type IActivityLog,
   type IBehaviour,
   type IModuleContext,
   SYSTEM,
 } from "../contracts/index.ts";
 import type { Database, MigrationDb } from "../database/connection.ts";
-import { registerCrudRoutes } from "../http/crud-routes.ts";
+import { actorOf, registerCrudRoutes } from "../http/crud-routes.ts";
 import { Repository } from "./repository.ts";
 import { Service, type ServiceDeps } from "./service.ts";
 
 export type Desk = "user" | "admin" | "sa";
+
+/** What a module's own extra routes get (see ModuleOptions.routes). */
+export type ModuleRoutes<T extends BaseRecord> = {
+  app: FastifyInstance;
+  /** Base path, e.g. "/api/users". Add your routes under it: `${path}/:uuid/teams`. */
+  path: string;
+  /** OpenAPI tag of the module. */
+  tag: string;
+  /** The module's service (all its rules and history). */
+  service: Service<T>;
+  /** The module's repository (its own class when it has one), for its own queries. */
+  repo: Repository<T>;
+  db: Database;
+  /**
+   * Permission check for a preHandler. "view" → "users.view"; a full key such as "users.assign-team" is a new
+   * permission: it is added to the catalogue (admins get it; users only when granted).
+   */
+  can(permission: string): (request: FastifyRequest) => Promise<void>;
+  /** Who is calling (after can). */
+  actor(request: FastifyRequest): Actor;
+};
 
 export type ModuleOptions<T extends BaseRecord> = {
   /** Module name = API path and permission prefix, e.g. "users" → /api/users, users.view … */
@@ -33,6 +55,17 @@ export type ModuleOptions<T extends BaseRecord> = {
   ) => Service<T>;
   /** One-line reusable logic, e.g. [hashesPassword("password")]. */
   behaviours?: IBehaviour[];
+  /** Your repository class, for your own queries (extends Repository; use this.db for any SQL). */
+  repository?: new (
+    db: MigrationDb,
+    table: string,
+    searchable: string[],
+  ) => Repository<T>;
+  /**
+   * Extra routes beyond the standard 7 (only when the module needs them), e.g. a user's teams.
+   * Made by `cx make module … --routes` in <module>.routes.ts.
+   */
+  routes?: (routes: ModuleRoutes<T>) => void;
 };
 
 export type ModuleDefinition<T extends BaseRecord> = Required<
@@ -57,11 +90,12 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
 export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): ModuleDefinition<T> {
   const desk = options.desk ?? "user";
   const ServiceClass = options.service ?? Service<T>;
+  const RepositoryClass = options.repository ?? Repository<T>;
 
   const createService = (db: MigrationDb, activity?: IActivityLog) =>
     new ServiceClass({
       db: db as Database,
-      repo: new Repository<T>(db, options.table, options.searchable ?? []),
+      repo: new RepositoryClass(db, options.table, options.searchable ?? []),
       schema: options.schema,
       label: options.label,
       behaviours: options.behaviours ?? [],
@@ -77,12 +111,28 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 
     register(app, ctx) {
       ctx.addPermissions(modulePermissions(options.name));
+      const path = `/api/${options.name}`;
+      const service = createService(ctx.db, ctx.activity);
       registerCrudRoutes(app, {
-        path: `/api/${options.name}`,
+        path,
         tag: options.name,
-        service: createService(ctx.db, ctx.activity) as never,
+        service: service as never,
         schema: options.schema,
         can: (action) => ctx.can(permission(options.name, action)),
+      });
+      options.routes?.({
+        app,
+        path,
+        tag: options.name,
+        service,
+        repo: new RepositoryClass(ctx.db, options.table, options.searchable ?? []),
+        db: ctx.db,
+        can(key) {
+          const full = key.includes(".") ? key : `${options.name}.${key}`;
+          ctx.addPermissions([full]);
+          return ctx.can(full);
+        },
+        actor: actorOf,
       });
     },
 

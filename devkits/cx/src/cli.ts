@@ -36,6 +36,10 @@ type EntityConfig = {
   table?: string;
   /** Which desk menu shows it (default user). Who may use it is set by permissions (<module>.view …). */
   desk?: DeskKey;
+  /** Has its own <module>.routes.ts with extra routes (cx make module … --routes). Kept on regenerate. */
+  routes?: boolean;
+  /** Has its own <module>.repository.ts with its own queries (--repository). Kept on regenerate. */
+  repository?: boolean;
 };
 
 const DESKS: DeskKey[] = ["user", "admin", "sa"];
@@ -567,7 +571,7 @@ async function makeModule(
   appName: string,
   entityName: string,
   fieldsArg: string,
-  options: { dryRun: boolean; force: boolean; table?: string; desk?: string },
+  options: { dryRun: boolean; force: boolean; table?: string; desk?: string; routes?: boolean; repository?: boolean },
 ) {
   const appSlug = slug(appName);
   const entitySlug = slug(entityName);
@@ -616,6 +620,10 @@ async function makeModule(
     ...(desk !== "user" ? { desk } : {}),
   };
   const prior = config.entities.findIndex((item) => item.slug === entitySlug);
+  const withRoutes = Boolean(options.routes || config.entities[prior]?.routes);
+  if (withRoutes) entity.routes = true;
+  const withRepository = Boolean(options.repository || config.entities[prior]?.repository);
+  if (withRepository) entity.repository = true;
   if (prior >= 0) config.entities[prior] = entity;
   else config.entities.push(entity);
   config.generatedBy = "cx";
@@ -640,6 +648,10 @@ async function makeModule(
       ? secrets.map((field) => JSON.stringify(field.name)).join(" | ")
       : "never",
     BEHAVIOUR_IMPORTS: secrets.length ? ", hashesPassword" : "",
+    ROUTES_IMPORT: withRoutes ? `\nimport { ${camel(entitySlug)}Routes } from "./${entitySlug}.routes.ts";` : "",
+    ROUTES_OPTION: withRoutes ? `\n  routes: ${camel(entitySlug)}Routes,` : "",
+    REPOSITORY_IMPORT: withRepository ? `\nimport { ${pascal(entitySlug)}Repository } from "./${entitySlug}.repository.ts";` : "",
+    REPOSITORY_OPTION: withRepository ? `\n  repository: ${pascal(entitySlug)}Repository,` : "",
     BEHAVIOURS: secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)})`).join(", "),
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     COLUMNS_BUILD: mapped.map((m) => `      ${m.column}`).join("\n"),
@@ -684,6 +696,12 @@ async function makeModule(
       await stub(appRoot, "module", source, values),
     );
   }
+  // Extra routes: made once, then the file is yours (never replaced).
+  const routesFile = join(appRoot, "api/src/modules", entitySlug, `${entitySlug}.routes.ts`);
+  if (withRoutes && !existsSync(routesFile)) plan.set(routesFile, await stub(appRoot, "module", "routes", values));
+  const repositoryFile = join(appRoot, "api/src/modules", entitySlug, `${entitySlug}.repository.ts`);
+  if (withRepository && !existsSync(repositoryFile))
+    plan.set(repositoryFile, await stub(appRoot, "module", "repository", values));
   // Module registry (api) — numbered migrations in cx.app.json order, starting at 101.
   const modules = config.entities.filter((item) => item.kind === "module");
   plan.set(
@@ -730,6 +748,8 @@ function parseOptions(args: string[]) {
     logo?: string;
     table?: string;
     desk?: string;
+    routes?: boolean;
+    repository?: boolean;
   } = {
     dryRun: false,
     force: false,
@@ -748,6 +768,8 @@ function parseOptions(args: string[]) {
     else if (arg === "--logo") options.logo = args[++index];
     else if (arg === "--table") options.table = args[++index];
     else if (arg === "--desk") options.desk = args[++index];
+    else if (arg === "--routes") options.routes = true;
+    else if (arg === "--repository") options.repository = true;
     else if (arg === "--fields") index += 1;
     else if (arg.startsWith("--logo=")) options.logo = arg.slice(7);
     else positional.push(arg);
@@ -781,7 +803,7 @@ async function run() {
   }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "module" && positional[2] && positional[3]) {

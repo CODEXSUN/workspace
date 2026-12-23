@@ -29,7 +29,7 @@ export { uid } from "./database/uid.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";
 // HTTP: app, errors, health, the 7 module routes.
 export { type CreateAppOptions, createApp } from "./http/app.ts";
-export { type CrudRoutesOptions, registerCrudRoutes } from "./http/crud-routes.ts";
+export { actorOf, type CrudRoutesOptions, registerCrudRoutes } from "./http/crud-routes.ts";
 export { HttpError, registerErrorHandler } from "./http/errors.ts";
 export { registerHealth } from "./http/health.ts";
 // Modules: one definition per module, the base repository and service.
@@ -38,6 +38,7 @@ export {
   defineModule,
   type ModuleDefinition,
   type ModuleOptions,
+  type ModuleRoutes,
 } from "./module/define-module.ts";
 export { Repository } from "./module/repository.ts";
 export { Service, type ServiceDeps } from "./module/service.ts";

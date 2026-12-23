@@ -1,6 +1,6 @@
 import { defineModule{{BEHAVIOUR_IMPORTS}} } from "@codexsun/framework";
 import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
-import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";
+import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";{{REPOSITORY_IMPORT}}{{ROUTES_IMPORT}}
 
 /**
  * {{ENTITY_LABEL}}: what the module is. From this one definition come the routes (/api/{{ENTITY_SLUG}}),
@@ -13,6 +13,6 @@ export const {{CAMEL}}Module = defineModule<{{MODEL_NAME}}>({
   desk: "{{DESK}}",
   schema: {{MODEL_NAME}}Schema,
   searchable: [{{SEARCHABLE}}],
-  service: {{COMPONENT_NAME}}Service,
-  behaviours: [{{BEHAVIOURS}}],
+  service: {{COMPONENT_NAME}}Service,{{REPOSITORY_OPTION}}
+  behaviours: [{{BEHAVIOURS}}],{{ROUTES_OPTION}}
 });
