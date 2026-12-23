@@ -19,6 +19,7 @@ const STACKS = {
   cxserver: [],
   texlabs: ["apps/texlabs"],
   tconnect: ["apps/tconnect", "devkits/uiux"], // staff on tconnect also work on ui + the gallery
+  coditz: ["devkits/coditz"], // the team board (cdiz refines its UI)
 };
 /** Files that are not in git but are needed to run (copied once, never overwritten). */
 const LOCAL_FILES = [".env"];
