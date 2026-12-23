@@ -1,6 +1,6 @@
 import type { ColumnSpec } from "./columns.ts";
 import type { MigrationDb } from "./connection.ts";
-import { COMMON_COLUMNS } from "./create-table.ts";
+import { addIndexes, COMMON_COLUMNS } from "./create-table.ts";
 
 /**
  * For a module whose table is created by someone else (e.g. users on the platform's cx_users): adds every common
@@ -23,4 +23,5 @@ export async function extendTable(
       .addColumn(column, type as never, build ?? ((c) => c))
       .execute();
   }
+  await addIndexes(db, name, columns);
 }

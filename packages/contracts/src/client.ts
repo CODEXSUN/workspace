@@ -1,5 +1,5 @@
 import type { ActivityEntry } from "./activity.ts";
-import type { ListQuery, ListResult } from "./list.ts";
+import type { ListQuery, ListResult, ScrollResult } from "./list.ts";
 import type { Problem } from "./problem.ts";
 
 /** A failed request. `fields` holds per-field messages from the server (422), ready for a form. */
@@ -54,6 +54,9 @@ const toQuery = (query: ListQuery) => {
 export function resourceClient<T, Input>(path: string) {
   return {
     list: (query: ListQuery = {}) => request<ListResult<T>>(`${path}${toQuery(query)}`),
+    /** Cursor paging for very large tables: call with no cursor first, then with the `next_cursor` you got. */
+    scroll: (query: ListQuery = {}) =>
+      request<ScrollResult<T>>(`${path}${toQuery({ ...query, cursor: query.cursor || "first" })}`),
     get: (uuid: string) => request<T>(`${path}/${uuid}`),
     create: (values: Input) => request<T>(path, { method: "POST", body: JSON.stringify(values) }),
     update: (uuid: string, values: Partial<Input>) =>

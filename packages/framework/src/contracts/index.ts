@@ -4,6 +4,7 @@ import type {
   BaseRecord,
   ListQuery,
   ListResult,
+  ScrollResult,
 } from "@codexsun/contracts";
 import type { FastifyRequest } from "fastify";
 import type { MigrationDb } from "../database/connection.ts";
@@ -18,6 +19,7 @@ export const SYSTEM: Actor = { uuid: "", name: "system", role: "sa" };
 export interface IRepository<T extends BaseRecord> {
   readonly table: string;
   list(query: ListQuery): Promise<ListResult<T>>;
+  scroll(query: ListQuery): Promise<ScrollResult<T>>;
   find(uuid: string): Promise<T | undefined>;
   findWithDeleted(uuid: string): Promise<(T & { deleted_at: string | null }) | undefined>;
   insert(values: Record<string, unknown>, actor: Actor): Promise<T>;
@@ -29,6 +31,7 @@ export interface IRepository<T extends BaseRecord> {
 /** Business layer for one module. Every change is checked, saved and written to history in one transaction. */
 export interface IService<T extends BaseRecord> {
   list(query: ListQuery): Promise<ListResult<T>>;
+  scroll(query: ListQuery): Promise<ScrollResult<T>>;
   get(uuid: string): Promise<T>;
   create(input: unknown, actor: Actor): Promise<T>;
   update(uuid: string, input: unknown, actor: Actor): Promise<T>;

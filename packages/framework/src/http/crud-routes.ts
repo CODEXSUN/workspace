@@ -22,6 +22,7 @@ const ListQuerySchema = z.object({
   sort: z.string().max(64).optional(),
   order: z.enum(["asc", "desc"]).optional(),
   active: z.enum(["all", "active", "inactive"]).optional(),
+  cursor: z.string().max(64).optional(),
 });
 const RestoreBody = z.object({ version: z.string().max(8).optional() }).default({});
 
@@ -51,9 +52,11 @@ export function registerCrudRoutes(
     schema: { tags: [tag], summary, ...extra },
   });
 
-  app.get(path, { preHandler: can("view"), ...doc(`List ${tag}`) }, async (request) =>
-    service.list(ListQuerySchema.parse(request.query)),
-  );
+  // ?cursor=first (then next_cursor) switches to cursor paging for very large tables: no count, same speed on every page.
+  app.get(path, { preHandler: can("view"), ...doc(`List ${tag}`) }, async (request) => {
+    const query = ListQuerySchema.parse(request.query);
+    return query.cursor ? service.scroll(query) : service.list(query);
+  });
 
   app.get(
     `${path}/:uuid`,

@@ -1,10 +1,11 @@
 import type { ColumnDefinitionBuilder } from "kysely";
 
-/** One column: [name, SQL type, optional builder]. Made by the `column` helpers below. */
+/** One column: [name, SQL type, optional builder, options]. Made by the `column` helpers below. */
 export type ColumnSpec = [
   string,
   string,
   ((column: ColumnDefinitionBuilder) => ColumnDefinitionBuilder)?,
+  { index?: boolean }?,
 ];
 
 const required = (column: ColumnDefinitionBuilder) => column.notNull();
@@ -38,6 +39,6 @@ export const column = {
   password: (name = "password"): ColumnSpec => [`${name}_hash`, "varchar(255)", required],
   /** Yes/no, default no. */
   boolean: (name: string): ColumnSpec => [name, "boolean", (c) => c.notNull().defaultTo(false)],
-  /** Link to another record by its public uuid (8). */
-  reference: (name: string): ColumnSpec => [name, "char(8)"],
+  /** Link to another record by its public uuid (8). Indexed, so lookups and joins stay fast on big tables. */
+  reference: (name: string): ColumnSpec => [name, "char(8)", undefined, { index: true }],
 };

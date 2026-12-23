@@ -14,6 +14,8 @@ export const EnvSchema = z.object({
   DB_USER: z.string().min(1),
   DB_PASSWORD: z.string().default(""),
   DB_NAME: z.string().min(1),
+  /** Database connections per server. Raise for busy servers (each request holds one only while it runs). */
+  DB_POOL: z.coerce.number().int().min(1).max(200).default(10),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 });
 

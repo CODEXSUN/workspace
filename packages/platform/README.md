@@ -14,5 +14,6 @@ await startServer({
   cookie (Secure in production). Desk users come from `.env` (`SA_/ADMIN_/USER_EMAIL` and `_PASSWORD`).
 - **RBAC:** `cx_roles`, `cx_permissions`, `cx_role_permissions`. Every module route checks `<module>.<action>`.
   sa = everything; admin gets every permission at start; user only what is granted.
-- **History:** `cx_activity` (who, when, what changed, the record before), written in the same transaction as the change.
+- **History:** indexed by record, table and actor; it grows fastest, so plan monthly archiving at scale.
+- **History (API):** `cx_activity` (who, when, what changed, the record before), written in the same transaction as the change.
   `GET /api/<module>/:uuid/history`, `POST /api/<module>/:uuid/restore`, `GET /api/activity` (activity.view).

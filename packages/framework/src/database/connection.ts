@@ -28,7 +28,7 @@ export async function ensureDatabase(env: DbConfig): Promise<void> {
   }
 }
 
-export function createDatabase(env: DbConfig): Database {
+export function createDatabase(env: DbConfig & Partial<Pick<Env, "DB_POOL">>): Database {
   const pool = createPool({
     host: env.DB_HOST,
     port: env.DB_PORT,
@@ -36,7 +36,7 @@ export function createDatabase(env: DbConfig): Database {
     password: env.DB_PASSWORD,
     database: env.DB_NAME,
     connectTimeout: 8000,
-    connectionLimit: 5,
+    connectionLimit: env.DB_POOL ?? 10,
     // DATE / DATETIME come back as plain strings ("2026-12-23"), the same as the API and forms use;
     // DECIMAL comes back as a number, as the contracts say (field.number).
     dateStrings: true,

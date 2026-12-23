@@ -1,4 +1,4 @@
-import type { BaseRecord, ListQuery, ListResult } from "@codexsun/contracts";
+import type { BaseRecord, ListQuery, ListResult, ScrollResult } from "@codexsun/contracts";
 import type { Actor, IRepository } from "../contracts/index.ts";
 import { type MigrationDb, sql } from "../database/connection.ts";
 import { uid } from "../database/uid.ts";
@@ -17,6 +17,15 @@ function toRecord<T>(row: Row): T {
     record[key] = key === "is_active" ? Boolean(value) : value;
   }
   return record as T;
+}
+
+/** Cursor = the last id seen, base64url: opaque to callers, cheap to read back. */
+const encodeCursor = (id: number) => Buffer.from(String(id)).toString("base64url");
+function decodeCursor(cursor: string): number {
+  const id = Number(Buffer.from(cursor, "base64url").toString());
+  if (!Number.isInteger(id) || id < 1)
+    throw new HttpError(422, "invalid", "That cursor is not valid.");
+  return id;
 }
 
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "ER_DUP_ENTRY";
@@ -43,6 +52,19 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     return toRecord<T>(row);
   }
 
+  /** Live rows with the list filters (active, search) applied. Shared by list and scroll. */
+  protected filtered(query: ListQuery) {
+    const search = query.search?.trim();
+    let rows = this.db.selectFrom(this.table).where("deleted_at", "is", null);
+    if (query.active === "active") rows = rows.where("is_active", "=", true);
+    if (query.active === "inactive") rows = rows.where("is_active", "=", false);
+    if (search && this.searchable.length)
+      rows = rows.where((eb) =>
+        eb.or(this.searchable.map((column) => eb(column, "like", `%${search}%`))),
+      );
+    return rows;
+  }
+
   /** The same repository working inside a transaction. */
   withDb(db: MigrationDb): this {
     // Same class as this one, so a module's own repository (with its own queries) keeps working in transactions.
@@ -57,16 +79,8 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
   async list(query: ListQuery = {}): Promise<ListResult<T>> {
     const page = Math.max(1, Math.floor(query.page ?? 1));
     const perPage = Math.min(500, Math.max(1, Math.floor(query.per_page ?? 100)));
-    const search = query.search?.trim();
 
-    let rows = this.db.selectFrom(this.table).where("deleted_at", "is", null);
-    if (query.active === "active") rows = rows.where("is_active", "=", true);
-    if (query.active === "inactive") rows = rows.where("is_active", "=", false);
-    if (search && this.searchable.length) {
-      rows = rows.where((eb) =>
-        eb.or(this.searchable.map((column) => eb(column, "like", `%${search}%`))),
-      );
-    }
+    const rows = this.filtered(query);
 
     const sortable = new Set([...this.searchable, "created_at", "updated_at", "is_active"]);
     const sort = query.sort && sortable.has(query.sort) ? query.sort : "id";
@@ -86,6 +100,45 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       page,
       per_page: perPage,
     };
+  }
+
+  /**
+   * Cursor paging: the same filters as list, but keyed on the internal id, so page 10 000 is as fast as page 1
+   * and nothing is counted. The cursor is opaque to callers.
+   */
+  async scroll(query: ListQuery = {}): Promise<ScrollResult<T>> {
+    const perPage = Math.min(500, Math.max(1, Math.floor(query.per_page ?? 100)));
+    const after = query.cursor && query.cursor !== "first" ? decodeCursor(query.cursor) : undefined;
+    let rows = this.filtered(query);
+    if (after !== undefined) rows = rows.where("id", "<", after);
+    const found = await rows
+      .selectAll()
+      .orderBy("id", "desc")
+      .limit(perPage + 1)
+      .execute();
+    const page = found.slice(0, perPage);
+    const last = page.at(-1) as Row | undefined;
+    return {
+      items: page.map((row) => toRecord<T>(row)),
+      per_page: perPage,
+      next_cursor: found.length > perPage && last ? encodeCursor(Number(last.id)) : null,
+    };
+  }
+
+  /**
+   * Locks one row until the transaction ends (SELECT … FOR UPDATE) and returns it. Every write locks its row
+   * first, so writers of the same record wait in line (no lost changes, true "before" in the history) and locks
+   * are always taken in the same order: the record, then its history line.
+   */
+  async lock(
+    uuid: string,
+    withDeleted = false,
+  ): Promise<(T & { deleted_at: string | null }) | undefined> {
+    let query = this.db.selectFrom(this.table).selectAll().where("uuid", "=", uuid);
+    if (!withDeleted) query = query.where("deleted_at", "is", null);
+    const row = await query.forUpdate().executeTakeFirst();
+    if (!row) return undefined;
+    return { ...toRecord<T>(row), deleted_at: (row.deleted_at as string | null) ?? null };
   }
 
   async find(uuid: string): Promise<T | undefined> {

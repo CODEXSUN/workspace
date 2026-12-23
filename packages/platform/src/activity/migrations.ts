@@ -26,4 +26,20 @@ export const activityMigrations: Record<string, Migration> = {
       .columns(["table_name", "record_uuid"])
       .execute();
   },
+  // The activity page filters by table and by who, newest first; InnoDB keeps the id in every index, so these
+  // also serve "order by id desc" without sorting. cx_activity grows fastest: see the archive note in the README.
+  "021_cx_activity_indexes": async (db) => {
+    await db.schema
+      .createIndex("cx_activity_table")
+      .ifNotExists()
+      .on("cx_activity")
+      .column("table_name")
+      .execute();
+    await db.schema
+      .createIndex("cx_activity_actor")
+      .ifNotExists()
+      .on("cx_activity")
+      .column("actor_uuid")
+      .execute();
+  },
 };

@@ -26,6 +26,7 @@ export {
 export { COMMON_COLUMNS, createTable } from "./database/create-table.ts";
 export { extendTable } from "./database/extend-table.ts";
 export { type Migration, runMigrations } from "./database/migrations.ts";
+export { inTransaction } from "./database/transaction.ts";
 export { uid } from "./database/uid.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";
 // HTTP: app, errors, health, the 7 module routes.

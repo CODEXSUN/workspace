@@ -1,7 +1,14 @@
-import type { ActivityEntry, BaseRecord, ListQuery, ListResult } from "@codexsun/contracts";
+import type {
+  ActivityEntry,
+  BaseRecord,
+  ListQuery,
+  ListResult,
+  ScrollResult,
+} from "@codexsun/contracts";
 import type { z } from "zod";
 import type { Actor, IActivityLog, IBehaviour, IService } from "../contracts/index.ts";
 import type { Database, MigrationDb } from "../database/connection.ts";
+import { inTransaction } from "../database/transaction.ts";
 import { HttpError } from "../http/errors.ts";
 import type { Repository } from "./repository.ts";
 
@@ -47,6 +54,10 @@ export class Service<T extends BaseRecord> implements IService<T> {
     return this.deps.repo.list(query);
   }
 
+  scroll(query: ListQuery): Promise<ScrollResult<T>> {
+    return this.deps.repo.scroll(query);
+  }
+
   async get(uuid: string): Promise<T> {
     const record = await this.deps.repo.find(uuid);
     if (!record) throw this.notFound();
@@ -77,8 +88,9 @@ export class Service<T extends BaseRecord> implements IService<T> {
     values = await this.beforeUpdate(uuid, values, actor);
 
     return this.inTransaction(actor, async (repo, log) => {
-      const before = await repo.find(uuid);
-      if (!before) throw this.notFound();
+      const locked = await repo.lock(uuid);
+      if (!locked) throw this.notFound();
+      const { deleted_at: _deleted, ...before } = locked;
       const record = (await repo.update(uuid, values, actor)) as T;
       await log("update", uuid, before, record);
       await this.afterSave(record, actor);
@@ -89,15 +101,16 @@ export class Service<T extends BaseRecord> implements IService<T> {
   async delete(uuid: string, actor: Actor): Promise<void> {
     await this.beforeDelete(uuid, actor);
     await this.inTransaction(actor, async (repo, log) => {
-      const before = await repo.find(uuid);
-      if (!before || !(await repo.softDelete(uuid, actor))) throw this.notFound();
+      const locked = await repo.lock(uuid);
+      if (!locked || !(await repo.softDelete(uuid, actor))) throw this.notFound();
+      const { deleted_at: _deleted, ...before } = locked;
       await log("delete", uuid, before, null);
     });
   }
 
   async restore(uuid: string, actor: Actor, version?: string): Promise<T> {
     return this.inTransaction(actor, async (repo, log, db) => {
-      const current = await repo.findWithDeleted(uuid);
+      const current = await repo.lock(uuid, true);
       if (!current) throw this.notFound();
       let values: Values = {};
       if (version) {
@@ -183,7 +196,7 @@ export class Service<T extends BaseRecord> implements IService<T> {
       };
       return work(repo, log, trx as Database);
     };
-    // Already inside a transaction (e.g. a seed inside its migration): use it; otherwise open one.
-    return this.deps.db.isTransaction ? run(this.deps.db) : this.deps.db.transaction().execute(run);
+    // Short READ COMMITTED transaction, retried on deadlock; joins an open one (e.g. a seed in its migration).
+    return inTransaction(this.deps.db, run);
   }
 }

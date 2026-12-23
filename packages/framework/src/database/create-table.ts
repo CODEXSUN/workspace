@@ -41,4 +41,21 @@ export async function createTable(
   for (const [column, type, build] of COMMON_COLUMNS)
     table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();
+  if (Array.isArray(columns)) await addIndexes(db, name, columns);
+}
+
+/** Indexes the columns that ask for one (links to other records): <table>_<column>. Safe to run again. */
+export async function addIndexes(
+  db: MigrationDb,
+  table: string,
+  columns: ColumnSpec[],
+): Promise<void> {
+  for (const [column, , , options] of columns)
+    if (options?.index)
+      await db.schema
+        .createIndex(`${table}_${column}`)
+        .ifNotExists()
+        .on(table)
+        .column(column)
+        .execute();
 }
