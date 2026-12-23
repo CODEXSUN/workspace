@@ -18,7 +18,7 @@ const BASE = [".", "packages/ui", "cxserver"];
 const STACKS = {
   cxserver: [],
   texlabs: ["apps/texlabs"],
-  tconnect: ["apps/tconnect"],
+  tconnect: ["apps/tconnect", "devkits/uiux"], // staff on tconnect also work on ui + the gallery
 };
 /** Files that are not in git but are needed to run (copied once, never overwritten). */
 const LOCAL_FILES = [".env"];

@@ -3,6 +3,8 @@ packages:
   - packages/*
   - cxserver
   - apps/*
+  # logicx-app is the logicx team's Frappe app with its own npm install; keep it out of ours
+  - "!apps/logicx-app"
   - devkits/*
 allowBuilds:
   esbuild: true

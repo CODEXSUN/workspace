@@ -37,3 +37,6 @@ report*.md
 
 # Development worktrees (pnpm wt add <name>) — each folder holds git worktrees of the repos
 /worktree/
+
+# which setup profile this machine uses (pnpm setup:dev)
+.dev-profile.json

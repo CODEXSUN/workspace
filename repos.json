@@ -1,0 +1,87 @@
+{
+  "$comment": "Repos that make up the codexsun workspace. tools/setup/windows/setup.ps1 or tools/setup/linux/setup.sh (--profile <p>) clones the ones a profile needs into these folders. Add new repos here.",
+  "profiles": {
+    "core": "framework, platform, ui, gallery, cxserver, generator, docs — the base team",
+    "texlabs": "core + apps/texlabs",
+    "tconnect": "core pieces + apps/tconnect + the ui gallery (uiux) — first staff: ui, uiux and tconnect",
+    "lead": "everything, including coditz, dootz and logicx-app (sundar, zley)"
+  },
+  "repos": [
+    {
+      "path": "packages/ui",
+      "url": "https://github.com/CODEXSUN/ui.git",
+      "profiles": [
+        "core",
+        "texlabs",
+        "tconnect",
+        "lead"
+      ]
+    },
+    {
+      "path": "devkits/uiux",
+      "url": "https://github.com/CODEXSUN/uiux.git",
+      "profiles": [
+        "core",
+        "tconnect",
+        "lead"
+      ]
+    },
+    {
+      "path": "cxserver",
+      "url": "https://github.com/CODEXSUN/cxserver.git",
+      "profiles": [
+        "core",
+        "texlabs",
+        "tconnect",
+        "lead"
+      ]
+    },
+    {
+      "path": "mcp",
+      "url": "https://github.com/CODEXSUN/mcp.git",
+      "profiles": [
+        "core",
+        "texlabs",
+        "tconnect",
+        "lead"
+      ]
+    },
+    {
+      "path": "apps/texlabs",
+      "url": "https://github.com/CODEXSUN/texlabs.git",
+      "profiles": [
+        "texlabs",
+        "lead"
+      ]
+    },
+    {
+      "path": "apps/tconnect",
+      "url": "https://github.com/CODEXSUN/tconnect.git",
+      "profiles": [
+        "tconnect",
+        "lead"
+      ]
+    },
+    {
+      "path": "devkits/coditz",
+      "url": "https://github.com/CODEXSUN/coditz.git",
+      "profiles": [
+        "lead"
+      ]
+    },
+    {
+      "path": "devkits/dootz",
+      "url": "https://github.com/CODEXSUN/dootz.git",
+      "profiles": [
+        "lead"
+      ]
+    },
+    {
+      "path": "apps/logicx-app",
+      "url": "https://github.com/CODEXSUN/logicx-app.git",
+      "profiles": [
+        "lead"
+      ]
+    }
+  ]
+}

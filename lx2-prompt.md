@@ -1,0 +1,3 @@
+Worktree rule: develop ONLY in C:\workspace\worktree\<name> (cxserver, texlabs, tconnect), branch worktree/<name>; never edit the main checkout.
+
+Implement the frontend/wiring half of Sundar’s LogicX request. Audit C:\workspace\apps\logicx-app against the old app at D:\workspace 22\apps\logicx-app. Use the new DocType naming contract: backend names are LX General Master and LX Line Master, while frontend labels/display remove the LX prefix. Wire frontend screens/API use to the intended DocTypes and fields. Do not delete backend DocTypes; list obsolete candidates and backend dependencies for lx1 to review. Coordinate contract through the Coditz thread and report files, checks, assumptions, open questions, and commit hash.
