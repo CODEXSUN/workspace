@@ -3,8 +3,11 @@
 Platform services for every codexsun app: sign-in, roles and permissions (RBAC), and the history of every record.
 
 ```ts
-await startServer({ root, migrations: { ...platformMigrations, ...appMigrations },
-  register: (app, db) => registerPlatform(app, db, appModules) });
+await startServer({
+  root,
+  migrations: { ...platformMigrations, ...appMigrations },
+  register: (app, db) => registerPlatform(app, db, appModules),
+});
 ```
 
 - **Sign-in:** `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (with `permissions`). httpOnly `cx_session`

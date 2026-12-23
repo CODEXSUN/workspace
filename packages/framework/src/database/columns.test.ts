@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Kysely, MysqlDialect } from "kysely";
 import { column } from "./columns.ts";
 import { COMMON_COLUMNS } from "./create-table.ts";
 import { uid } from "./uid.ts";
@@ -26,4 +27,25 @@ test("uid is 8 letters or digits and does not repeat", () => {
   const ids = new Set(Array.from({ length: 2000 }, () => uid()));
   assert.equal(ids.size, 2000);
   for (const id of ids) assert.match(id, /^[0-9A-Za-z]{8}$/);
+});
+
+test("every column type is accepted by the database builder", () => {
+  const db = new Kysely<never>({ dialect: new MysqlDialect({ pool: {} as never }) });
+  const specs = [
+    column.text("a"),
+    column.email(),
+    column.phone(),
+    column.number("n"),
+    column.date("d"),
+    column.longText("l"),
+    column.select("s", ["x"]),
+    column.password(),
+    column.boolean("b"),
+    column.reference("r"),
+    ...COMMON_COLUMNS,
+  ];
+  let table = db.schema.createTable("t").addColumn("id", "integer");
+  for (const [name, type, build] of specs)
+    table = table.addColumn(name, type as never, build ?? ((c) => c));
+  assert.match(table.compile().sql, /decimal\(15, 2\)/);
 });

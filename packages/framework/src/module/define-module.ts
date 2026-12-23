@@ -39,7 +39,7 @@ export type ModuleRoutes<T extends BaseRecord> = {
 export type ModuleOptions<T extends BaseRecord> = {
   /** Module name = API path and permission prefix, e.g. "users" → /api/users, users.view … */
   name: string;
-  /** Table, e.g. "texlabs_samples" or an existing one such as "cx_users". */
+  /** Table, e.g. "texlabs_orders" or an existing one such as "cx_users". */
   table: string;
   /** Singular label for messages ("User not found."). */
   label: string;

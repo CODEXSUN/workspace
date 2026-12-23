@@ -5,26 +5,35 @@ Server base for every codexsun app: env, MariaDB (Kysely), migrations, one error
 
 ```ts
 // api/src/server.ts — the whole server of an app
-await startServer({ root: new URL("../../", import.meta.url), migrations, register: (app, db) => registerPlatform(app, db, appModules) });
+await startServer({
+  root: new URL("../../", import.meta.url),
+  migrations,
+  register: (app, db) => registerPlatform(app, db, appModules),
+});
 ```
 
 ## Layers (src/)
 
-| Folder | What |
-|---|---|
-| `contracts/` | interfaces: `IRepository`, `IService`, `IBehaviour`, `IActivityLog`, `IModuleContext`, `Actor` |
-| `database/` | connection, migrations, `createTable` / `extendTable` (common columns added), `column.*` helpers, `uid()` (8-char ids) |
-| `module/` | `defineModule()`, `Repository`, `Service` (hooks), custom `routes` and `repository` options |
-| `behaviours/` | one-line reusable logic: `hashesPassword("password")` |
-| `http/` | app, `HttpError`, health, the 7 routes of every module (`registerCrudRoutes`) |
-| `security/` | `hashPassword` / `verifyPassword` (scrypt) |
+| Folder        | What                                                                                                                   |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `contracts/`  | interfaces: `IRepository`, `IService`, `IBehaviour`, `IActivityLog`, `IModuleContext`, `Actor`                         |
+| `database/`   | connection, migrations, `createTable` / `extendTable` (common columns added), `column.*` helpers, `uid()` (8-char ids) |
+| `module/`     | `defineModule()`, `Repository`, `Service` (hooks), custom `routes` and `repository` options                            |
+| `behaviours/` | one-line reusable logic: `hashesPassword("password")`                                                                  |
+| `http/`       | app, `HttpError`, health, the 7 routes of every module (`registerCrudRoutes`)                                          |
+| `security/`   | `hashPassword` / `verifyPassword` (scrypt)                                                                             |
 
 ## A module, smallest form
 
 ```ts
 export const usersModule = defineModule<User>({
-  name: "users", table: "cx_users", label: "User", desk: "admin",
-  schema: UserSchema, searchable: ["name", "email"], behaviours: [hashesPassword("password")],
+  name: "users",
+  table: "cx_users",
+  label: "User",
+  desk: "admin",
+  schema: UserSchema,
+  searchable: ["name", "email"],
+  behaviours: [hashesPassword("password")],
 });
 ```
 

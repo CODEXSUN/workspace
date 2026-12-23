@@ -13,7 +13,7 @@ const required = (column: ColumnDefinitionBuilder) => column.notNull();
  * The column types every module uses, defined once so all tables look the same.
  * Pair each with the matching `field` rule in the contract (same name, same limits).
  *
- *   createTable(db, "texlabs_samples", [column.text("code"), column.date("received_on"), column.select("status", sampleStatusOptions)])
+ *   createTable(db, "texlabs_orders", [column.text("code"), column.date("ordered_on"), column.select("status", orderStatusOptions)])
  */
 export const column = {
   /** Short text, required (varchar 190). */
@@ -23,7 +23,7 @@ export const column = {
   /** Phone number, required. */
   phone: (name = "phone"): ColumnSpec => [name, "varchar(32)", required],
   /** Number with 2 decimals (money, quantity), default 0. */
-  number: (name: string): ColumnSpec => [name, "decimal(15,2)", (c) => c.notNull().defaultTo(0)],
+  number: (name: string): ColumnSpec => [name, "decimal(15, 2)", (c) => c.notNull().defaultTo(0)],
   /** Date (YYYY-MM-DD), required. */
   date: (name: string): ColumnSpec => [name, "date", required],
   /** Long text, optional. */

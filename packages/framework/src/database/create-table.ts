@@ -20,7 +20,7 @@ type Table = CreateTableBuilder<string, never>;
 /**
  * Creates a module table with all common columns. List only the module's own columns:
  *
- *   createTable(db, "texlabs_samples", [column.text("code"), column.date("received_on")])
+ *   createTable(db, "texlabs_orders", [column.text("code"), column.date("ordered_on")])
  *
  * For anything the helpers cannot say (indexes, foreign keys), pass a builder instead: (table) => table.addColumn(…).
  */
