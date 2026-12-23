@@ -1,6 +1,6 @@
 import { toast, UpsertForm, type UpsertFormFieldConfig, type UpsertFormValue } from "@codexsun/ui/web";
 import { type FormEvent, useEffect, useState } from "react";
-import { {{MODEL_NAME}}Schema } from "../../../../api/src/modules/{{ENTITY_SLUG}}/{{ENTITY_SLUG}}.schema.ts";
+import { {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
 import { ApiError, {{CAMEL}}Api } from "./api.ts";
 
 const fields: UpsertFormFieldConfig[] = [

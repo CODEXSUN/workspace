@@ -1,7 +1,6 @@
-import type { Database, Migration } from "@codexsun/framework";
-import { create{{COMPONENT_NAME}}Repo } from "./{{ENTITY_SLUG}}.repo.ts";
-import { type {{MODEL_NAME}}Input, {{MODEL_NAME}}Schema } from "./{{ENTITY_SLUG}}.schema.ts";
-import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";
+import type { Migration } from "@codexsun/framework";
+import type { {{MODEL_NAME}}Input } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { {{CAMEL}}Module } from "./{{ENTITY_SLUG}}.module.ts";
 
 /** Sample {{ENTITY_LOWER}} for development. Edit freely; add as many rows as you like. */
 export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
@@ -9,16 +8,7 @@ export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
 ];
 
 /**
- * Runs once per database, in development only (never in production). Goes through the service, so the same
- * rules apply (e.g. passwords are hashed). A row that clashes with existing data (same unique value) is skipped.
+ * Runs once per database, in development only (never in production). Goes through the module's service, so the
+ * same rules apply (e.g. passwords are hashed). Rows that clash with existing data are skipped.
  */
-export const {{CAMEL}}Seed: Migration = async (db) => {
-  const service = new {{COMPONENT_NAME}}Service(create{{COMPONENT_NAME}}Repo(db as Database), {{MODEL_NAME}}Schema, "{{SINGULAR_LABEL}}");
-  for (const row of {{CAMEL}}Samples) {
-    try {
-      await service.create(row);
-    } catch (error) {
-      if ((error as { status?: number }).status !== 409) throw error;
-    }
-  }
-};
+export const {{CAMEL}}Seed: Migration = (db) => {{CAMEL}}Module.seed(db, {{CAMEL}}Samples);

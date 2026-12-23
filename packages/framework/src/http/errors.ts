@@ -5,12 +5,20 @@ import { ZodError } from "zod";
 export class HttpError extends Error {
   readonly statusCode: number;
   readonly kind: string;
+  /** Field errors for 422, e.g. [{ path: ["password"], message: "Password is required." }]. */
+  readonly issues?: Array<{ path: Array<string | number>; message: string }>;
 
-  constructor(statusCode: number, kind: string, message: string) {
+  constructor(
+    statusCode: number,
+    kind: string,
+    message: string,
+    issues?: Array<{ path: Array<string | number>; message: string }>,
+  ) {
     super(message);
     this.name = "HttpError";
     this.statusCode = statusCode;
     this.kind = kind;
+    this.issues = issues;
   }
 }
 
@@ -32,6 +40,11 @@ export function registerErrorHandler(app: FastifyInstance): void {
     return reply
       .status(status)
       .type("application/problem+json")
-      .send({ type: `/errors/${kind}`, title, status });
+      .send({
+        type: `/errors/${kind}`,
+        title,
+        status,
+        ...(known?.issues ? { issues: known.issues } : {}),
+      });
   });
 }

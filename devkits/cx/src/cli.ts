@@ -12,12 +12,11 @@ const templateRoot = join(root, "devkits/cx/templates");
 const stubRoot = join(root, "devkits/cx/stubs");
 /** Module stubs in build order: name → output path inside the app (${m} = module slug). */
 const MODULE_STUBS = [
-  ["schema", "api/src/modules/${m}/${m}.schema.ts"],
+  ["contract", "shared/${m}/${m}.contract.ts"],
+  ["module", "api/src/modules/${m}/${m}.module.ts"],
+  ["service", "api/src/modules/${m}/${m}.service.ts"],
   ["migration", "api/src/modules/${m}/${m}.migration.ts"],
   ["seed", "api/src/modules/${m}/${m}.seed.ts"],
-  ["repo", "api/src/modules/${m}/${m}.repo.ts"],
-  ["service", "api/src/modules/${m}/${m}.service.ts"],
-  ["routes", "api/src/modules/${m}/${m}.routes.ts"],
   ["test", "api/src/modules/${m}/${m}.test.ts"],
   ["web-api", "web/src/modules/${m}/api.ts"],
   ["list-page", "web/src/modules/${m}/list.page.tsx"],
@@ -35,15 +34,11 @@ type EntityConfig = {
   kind?: "page" | "module";
   /** Existing table to use instead of <app>_<module> (e.g. cx_users). No migration is made for it. */
   table?: string;
-  /** Which desk menu shows it (default user). The API guard follows the desk. */
+  /** Which desk menu shows it (default user). Who may use it is set by permissions (<module>.view …). */
   desk?: DeskKey;
 };
 
-const DESK_GUARD: Record<DeskKey, string> = {
-  user: "requireUser(db)",
-  admin: 'requireUser(db, ["admin", "sa"])',
-  sa: 'requireUser(db, ["sa"])',
-};
+const DESKS: DeskKey[] = ["user", "admin", "sa"];
 type AppConfig = { name: string; port: number; entities: EntityConfig[] };
 
 function fail(message: string): never {
@@ -568,22 +563,6 @@ function moduleField(field: Field) {
   }
 }
 
-/** Service hooks for a password field: hash on create (required), hash on update only when a new one is typed. */
-function passwordHooks(name: string, model: string) {
-  return `
-  protected override async beforeCreate(values: ${model}Input): Promise<${model}Input> {
-    const { ${name}, ...rest } = values;
-    if (!${name}) throw new HttpError(422, "validation", "${title(name)} is required.");
-    return { ...rest, ${name}_hash: await hashPassword(${name}) } as unknown as ${model}Input;
-  }
-
-  protected override async beforeUpdate(_uuid: string, values: Partial<${model}Input>): Promise<Partial<${model}Input>> {
-    const { ${name}, ...rest } = values;
-    return (${name} ? { ...rest, ${name}_hash: await hashPassword(${name}) } : rest) as Partial<${model}Input>;
-  }
-`;
-}
-
 async function makeModule(
   appName: string,
   entityName: string,
@@ -601,11 +580,27 @@ async function makeModule(
   };
   const fields = parseFields(fieldsArg);
   const desk = (options.desk === "app" ? "user" : (options.desk ?? "user")) as DeskKey;
-  if (!(desk in DESK_GUARD)) fail("--desk must be user, admin or sa.");
+  if (!DESKS.includes(desk)) fail("--desk must be user, admin or sa.");
   if (options.table && !/^[a-z][a-z0-9_]*$/u.test(options.table))
     fail("--table must be snake_case.");
   const secrets = fields.filter((field) => field.type === "password");
   if (secrets.length > 1) fail("Only one password field per module.");
+  const common = fields.filter((field) =>
+    [
+      "id",
+      "uuid",
+      "is_active",
+      "created_by",
+      "updated_by",
+      "created_at",
+      "updated_at",
+      "deleted_at",
+    ].includes(field.name),
+  );
+  if (common.length)
+    fail(
+      `${common.map((field) => field.name).join(", ")}: common fields are added by the standard; leave them out of --fields.`,
+    );
   const singular = entitySlug.endsWith("ies")
     ? `${entitySlug.slice(0, -3)}y`
     : entitySlug.endsWith("s")
@@ -630,6 +625,7 @@ async function makeModule(
     .filter((field) => ["text", "email", "phone", "tel"].includes(field.type))
     .map((field) => JSON.stringify(field.name));
   const values: Record<string, string> = {
+    APP_SLUG: appSlug,
     ENTITY_SLUG: entitySlug,
     ENTITY_LABEL: entity.label,
     ENTITY_LOWER: entity.label.toLowerCase(),
@@ -639,14 +635,12 @@ async function makeModule(
     COMPONENT_NAME: pascal(entitySlug),
     CAMEL: camel(entitySlug),
     TABLE: options.table ?? `${snake(appSlug)}_${snake(entitySlug)}`,
-    GUARD: DESK_GUARD[desk],
+    DESK: desk,
     SECRET_KEYS: secrets.length
       ? secrets.map((field) => JSON.stringify(field.name)).join(" | ")
       : "never",
-    SERVICE_IMPORTS: secrets.length
-      ? 'import { BaseService, HttpError } from "@codexsun/framework";\nimport { hashPassword } from "@codexsun/platform";'
-      : 'import { BaseService } from "@codexsun/framework";',
-    SERVICE_BODY: secrets.length ? passwordHooks(secrets[0].name, pascal(singular)) : "",
+    BEHAVIOUR_IMPORTS: secrets.length ? ", hashesPassword" : "",
+    BEHAVIOURS: secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)})`).join(", "),
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     COLUMNS_BUILD: mapped.map((m) => `      ${m.column}`).join("\n"),
     SEARCHABLE: textish.join(", "),
@@ -663,6 +657,9 @@ async function makeModule(
         (field) =>
           `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => String(record.${field.name} ?? ""),${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
       )
+      .concat(
+        `  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`,
+      )
       .join("\n"),
     FORM_FIELDS: fields
       .map((field) => {
@@ -671,14 +668,14 @@ async function makeModule(
           ? config.replace("required: true", "required: false")
           : config;
       })
+      .concat(`{ name: "is_active", label: "Active", type: "switch" },`)
       .join("\n"),
     INITIAL_VALUES: mapped
       .map((m) => `  ${JSON.stringify(m.field.name)}: ${m.initial},`)
+      .concat("  is_active: true,")
       .join("\n"),
   };
   const plan = new Map<string, string>();
-  const apiDir = join(appRoot, "api/src/modules", entitySlug);
-  const webDir = join(appRoot, "web/src/modules", entitySlug);
   for (const [name, out] of MODULE_STUBS) {
     // A module on an existing table (e.g. cx_users) owns an "extend" migration: it adds only missing columns.
     const source = name === "migration" && options.table ? "migration-extend" : name;
@@ -696,7 +693,7 @@ async function makeModule(
         .map((item) =>
           [
             `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";`,
-            `import { register${pascal(item.slug)} } from "./${item.slug}/${item.slug}.routes.ts";`,
+            `import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`,
             `import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`,
           ].join("\n"),
         )
@@ -713,7 +710,7 @@ async function makeModule(
             `  "${101 + index}_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Migration,`,
         )
         .join("\n"),
-      MODULE_REGISTER: modules.map((item) => `  register${pascal(item.slug)}(app, db);`).join("\n"),
+      MODULE_LIST: modules.map((item) => `  ${camel(item.slug)}Module,`).join("\n"),
     }),
   );
   plan.set(join(appRoot, "web/src/generated/routes.tsx"), await webRoutes(config));
@@ -721,7 +718,7 @@ async function makeModule(
   await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
   if (!options.dryRun)
     console.log(
-      `module ${entitySlug}: table ${values.TABLE}${options.table ? " (existing)" : ""}, API /api/${entitySlug} (${values.GUARD}), menu in the ${desk} desk. Restart the server.`,
+      `module ${entitySlug}: table ${values.TABLE}${options.table ? " (existing)" : ""}, API /api/${entitySlug} (permissions ${entitySlug}.view …), contract @${appSlug}/shared/${entitySlug}, menu in the ${desk} desk. Restart the server.`,
     );
 }
 

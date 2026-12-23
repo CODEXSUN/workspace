@@ -1,0 +1,18 @@
+import { defineModule{{BEHAVIOUR_IMPORTS}} } from "@codexsun/framework";
+import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";
+
+/**
+ * {{ENTITY_LABEL}}: what the module is. From this one definition come the routes (/api/{{ENTITY_SLUG}}),
+ * the permissions ({{ENTITY_SLUG}}.view, .create, .update, .delete, .restore, .export) and the history.
+ */
+export const {{CAMEL}}Module = defineModule<{{MODEL_NAME}}>({
+  name: "{{ENTITY_SLUG}}",
+  table: "{{TABLE}}",
+  label: "{{SINGULAR_LABEL}}",
+  desk: "{{DESK}}",
+  schema: {{MODEL_NAME}}Schema,
+  searchable: [{{SEARCHABLE}}],
+  service: {{COMPONENT_NAME}}Service,
+  behaviours: [{{BEHAVIOURS}}],
+});

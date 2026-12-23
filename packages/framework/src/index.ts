@@ -1,22 +1,46 @@
+// @codexsun/framework: the server base for every codexsun app. This file is the only public entry.
 export type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-export { type CreateAppOptions, createApp } from "./app.ts";
-export { BaseRepository, type ListQuery, type ListResult } from "./base/repository.ts";
-export { type CrudRoutesOptions, registerCrudRoutes } from "./base/routes.ts";
-export { BaseService } from "./base/service.ts";
-export { type ColumnSpec, extendTable } from "./base/extend-table.ts";
-export { createBaseTable } from "./base/table.ts";
+// Behaviours: reusable one-line logic for modules.
+export { hashesPassword } from "./behaviours/hashes-password.ts";
+// Contracts (interfaces): what a repository, service, behaviour, activity log and module context must do.
+export {
+  type Actor,
+  type IActivityLog,
+  type IBehaviour,
+  type IModuleContext,
+  type IRepository,
+  type IService,
+  SYSTEM,
+} from "./contracts/index.ts";
+// Database: connection, migrations, tables with the common columns, 8-character public ids.
 export {
   type AnyTables,
-  type BaseRow,
   createDatabase,
   type Database,
   ensureDatabase,
   type MigrationDb,
   pingDatabase,
   sql,
-} from "./database.ts";
+} from "./database/connection.ts";
+export { COMMON_COLUMNS, createTable } from "./database/create-table.ts";
+export { type ColumnSpec, extendTable } from "./database/extend-table.ts";
+export { type Migration, runMigrations } from "./database/migrations.ts";
+export { uid } from "./database/uid.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";
-export { HttpError, registerErrorHandler } from "./errors.ts";
-export { registerHealth } from "./health.ts";
-export { type Migration, runMigrations } from "./migrations.ts";
-export { type StartServerOptions, startServer } from "./server.ts";
+// HTTP: app, errors, health, the 7 module routes.
+export { type CreateAppOptions, createApp } from "./http/app.ts";
+export { type CrudRoutesOptions, registerCrudRoutes } from "./http/crud-routes.ts";
+export { HttpError, registerErrorHandler } from "./http/errors.ts";
+export { registerHealth } from "./http/health.ts";
+// Modules: one definition per module, the base repository and service.
+export {
+  type Desk,
+  defineModule,
+  type ModuleDefinition,
+  type ModuleOptions,
+} from "./module/define-module.ts";
+export { Repository } from "./module/repository.ts";
+export { Service, type ServiceDeps } from "./module/service.ts";
+// Security and server start.
+export { hashPassword, verifyPassword } from "./security/passwords.ts";
+export { appRoot, type StartServerOptions, startServer } from "./server.ts";

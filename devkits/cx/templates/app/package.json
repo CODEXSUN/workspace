@@ -6,13 +6,15 @@
   "description": "{{APP_NAME}}: standalone codexsun app (API + web on one port).",
   "scripts": {
     "dev": "vite build --config web/vite.config.ts && node --watch api/src/server.ts",
-    "build": "vite build --config web/vite.config.ts && tsc -p api/tsconfig.build.json",
+    "build": "node -e \"require('fs').rmSync('dist/api',{recursive:true,force:true})\" && vite build --config web/vite.config.ts && tsc -p api/tsconfig.build.json",
     "start": "node dist/api/server.js",
     "web:dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "node --test \"api/src/modules/**/*.test.ts\""
   },
   "dependencies": {
+    "@codexsun/contracts": "workspace:*",
+    "@{{APP_SLUG}}/shared": "workspace:*",
     "@codexsun/framework": "workspace:*",
     "@codexsun/platform": "workspace:*",
     "@codexsun/ui": "workspace:*",

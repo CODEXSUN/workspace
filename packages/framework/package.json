@@ -19,7 +19,8 @@
     "kysely": "^0.29.10",
     "mysql2": "^3.27.0",
     "zod": "^4.6.7",
-    "@fastify/compress": "^9.4.2"
+    "@fastify/compress": "^9.4.2",
+    "@codexsun/contracts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",

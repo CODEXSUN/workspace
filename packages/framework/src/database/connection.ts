@@ -1,23 +1,8 @@
-import {
-  type ColumnType,
-  type Generated,
-  Kysely,
-  MysqlDialect,
-  sql,
-  type Transaction,
-} from "kysely";
+import { Kysely, MysqlDialect, sql, type Transaction } from "kysely";
 import { createConnection, createPool } from "mysql2";
-import type { Env } from "./env.ts";
+import type { Env } from "../env.ts";
 
 export { sql };
-
-/** Columns every table has. `id` is internal, `uuid` is public. */
-export type BaseRow = {
-  id: Generated<number>;
-  uuid: string;
-  created_at: ColumnType<Date, string | undefined, never>;
-  updated_at: ColumnType<Date, string | undefined, string>;
-};
 
 export type AnyTables = Record<string, Record<string, unknown>>;
 export type Database = Kysely<AnyTables>;

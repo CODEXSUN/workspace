@@ -1,4 +1,4 @@
-import { type Database, type MigrationDb, sql } from "./database.ts";
+import { type Database, type MigrationDb, sql } from "./connection.ts";
 
 export type Migration = (db: MigrationDb) => Promise<void>;
 

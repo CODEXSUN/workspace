@@ -1,5 +1,5 @@
 import type { FastifyInstance } from "fastify";
-import { type Database, pingDatabase } from "./database.ts";
+import { type Database, pingDatabase } from "../database/connection.ts";
 
 /** GET /api/health: the same in every app. */
 export function registerHealth(app: FastifyInstance, db: Database, version: string): void {

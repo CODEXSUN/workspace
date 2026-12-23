@@ -1,16 +1,33 @@
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import type { FastifyInstance } from "fastify";
-import { createApp } from "./app.ts";
-import { createDatabase, type Database, ensureDatabase, pingDatabase } from "./database.ts";
+import {
+  createDatabase,
+  type Database,
+  ensureDatabase,
+  pingDatabase,
+} from "./database/connection.ts";
+import { type Migration, runMigrations } from "./database/migrations.ts";
 import { loadEnv } from "./env.ts";
-import { registerHealth } from "./health.ts";
-import { type Migration, runMigrations } from "./migrations.ts";
+import { createApp } from "./http/app.ts";
+import { registerHealth } from "./http/health.ts";
+
+/** The app root: the nearest folder above `from` that has a package.json (works from source and from dist). */
+export function appRoot(from: string): URL {
+  let folder = dirname(fileURLToPath(from));
+  while (!existsSync(join(folder, "package.json"))) {
+    const parent = dirname(folder);
+    if (parent === folder) throw new Error(`appRoot: no package.json found above ${from}`);
+    folder = parent;
+  }
+  return pathToFileURL(`${folder}/`);
+}
 
 export type StartServerOptions = {
   /** Optional override; by default the name comes from APP_NAME in .env. */
   name?: string;
-  /** The app root folder URL (holds package.json and dist/web), e.g. new URL("../../", import.meta.url). */
+  /** The app root folder URL (holds package.json and dist/web): appRoot(import.meta.url). */
   root: URL;
   migrations?: Record<string, Migration>;
   /** Register the app's own routes. */

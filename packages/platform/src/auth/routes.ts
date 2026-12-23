@@ -4,15 +4,24 @@ import {
   type FastifyInstance,
   type FastifyRequest,
   HttpError,
+  verifyPassword,
 } from "@codexsun/framework";
 import cookie from "@fastify/cookie";
 import { z } from "zod";
-import { verifyPassword } from "./passwords.ts";
+import { permissionsOf } from "../rbac/rbac.ts";
 
 export const SESSION_COOKIE = "cx_session";
 const SESSION_DAYS = 7;
 
-export type AuthUserView = { id: string; name: string; email: string; role: string };
+/** The signed-in user (id = uuid, kept for the ui AuthClient). `permissions` comes with /me and login. */
+export type AuthUserView = {
+  id: string;
+  uuid: string;
+  name: string;
+  email: string;
+  role: string;
+  permissions?: string[];
+};
 
 const sha256 = (value: string) => createHash("sha256").update(value).digest("hex");
 const LoginBody = z.object({
@@ -28,9 +37,11 @@ type UserRow = {
   role: string;
   password_hash: string;
   status: string;
+  is_active: number | boolean;
 };
 const view = (row: Pick<UserRow, "uuid" | "name" | "email" | "role">): AuthUserView => ({
   id: row.uuid,
+  uuid: row.uuid,
   name: row.name,
   email: row.email,
   role: row.role,
@@ -52,12 +63,14 @@ export async function currentUser(
       "cx_users.email",
       "cx_users.role",
       "cx_users.status",
+      "cx_users.is_active",
       "cx_sessions.expires_at",
     ])
     .where("cx_sessions.token_hash", "=", sha256(token))
     .where("cx_users.deleted_at", "is", null)
     .executeTakeFirst();
-  if (row?.status !== "active" || new Date(String(row.expires_at)) < new Date()) return null;
+  if (row?.status !== "active" || !row.is_active || new Date(String(row.expires_at)) < new Date())
+    return null;
   return view(row as unknown as UserRow);
 }
 
@@ -79,9 +92,11 @@ export async function registerAuth(
     type: "object",
     properties: {
       id: { type: "string" },
+      uuid: { type: "string" },
       name: { type: "string" },
       email: { type: "string" },
       role: { type: "string" },
+      permissions: { type: "array", items: { type: "string" } },
     },
   };
 
@@ -97,7 +112,11 @@ export async function registerAuth(
         .where("deleted_at", "is", null)
         .executeTakeFirst()) as UserRow | undefined;
       // One message for every failure, so it does not reveal which emails exist.
-      if (row?.status !== "active" || !(await verifyPassword(password, row.password_hash))) {
+      if (
+        row?.status !== "active" ||
+        !row.is_active ||
+        !(await verifyPassword(password, row.password_hash))
+      ) {
         throw new HttpError(401, "invalid-login", "Email or password is incorrect.");
       }
       const token = randomBytes(32).toString("hex");
@@ -107,7 +126,7 @@ export async function registerAuth(
         .values({ token_hash: sha256(token), user_id: row.id, expires_at: expires })
         .execute();
       reply.setCookie(SESSION_COOKIE, token, cookieOptions);
-      return view(row);
+      return { ...view(row), permissions: await permissionsOf(db, row.role) };
     },
   );
 
@@ -136,7 +155,7 @@ export async function registerAuth(
     async (request, reply) => {
       const me = await currentUser(db, request);
       if (!me) return reply.status(204).send();
-      return me;
+      return { ...me, permissions: await permissionsOf(db, me.role) };
     },
   );
 }

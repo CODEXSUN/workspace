@@ -1,0 +1,14 @@
+{
+  "name": "@{{APP_SLUG}}/shared",
+  "version": "1.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Module contracts (fields, types, API paths) shared by this app's api and web.",
+  "exports": {
+    "./*": "./*/*.contract.ts"
+  },
+  "dependencies": {
+    "@codexsun/contracts": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

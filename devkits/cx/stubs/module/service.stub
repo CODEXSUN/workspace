@@ -1,6 +1,14 @@
-{{SERVICE_IMPORTS}}
-import type { {{MODEL_NAME}}, {{MODEL_NAME}}Input } from "./{{ENTITY_SLUG}}.schema.ts";
+import { Service } from "@codexsun/framework";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
 
-/** Business rules for {{ENTITY_LABEL}} go in the hooks (beforeCreate, beforeUpdate, afterCreate, …). */
-export class {{COMPONENT_NAME}}Service extends BaseService<{{MODEL_NAME}}, {{MODEL_NAME}}Input> {
-{{SERVICE_BODY}}}
+/**
+ * {{ENTITY_LABEL}} rules. The base already checks the input, saves, keeps the history and handles restore.
+ * Write only what is special to {{ENTITY_LOWER}} by overriding a hook:
+ *
+ *   protected override async beforeDelete(uuid: string) {
+ *     if (await this.isUsed(uuid)) throw new HttpError(409, "conflict", "Still in use.");
+ *   }
+ *
+ * Hooks: beforeCreate(values, actor) · beforeUpdate(uuid, values, actor) · beforeDelete(uuid, actor) · afterSave(record, actor)
+ */
+export class {{COMPONENT_NAME}}Service extends Service<{{MODEL_NAME}}> {}

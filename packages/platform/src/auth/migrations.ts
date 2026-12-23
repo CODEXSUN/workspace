@@ -1,4 +1,4 @@
-import { type Migration, sql } from "@codexsun/framework";
+import { extendTable, type Migration, sql } from "@codexsun/framework";
 
 /** Platform tables use the cx_ prefix so many apps can share one stack database. */
 export const authMigrations: Record<string, Migration> = {
@@ -7,7 +7,7 @@ export const authMigrations: Record<string, Migration> = {
       .createTable("cx_users")
       .ifNotExists()
       .addColumn("id", "integer", (column) => column.primaryKey().autoIncrement())
-      .addColumn("uuid", "char(36)", (column) => column.notNull().unique())
+      .addColumn("uuid", "char(8)", (column) => column.notNull().unique())
       .addColumn("email", "varchar(190)", (column) => column.notNull().unique())
       .addColumn("name", "varchar(190)", (column) => column.notNull())
       .addColumn("role", "varchar(32)", (column) => column.notNull().defaultTo("user"))
@@ -20,9 +20,6 @@ export const authMigrations: Record<string, Migration> = {
         column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
       )
       .execute();
-  },
-  "003_cx_users_soft_delete": async (db) => {
-    await db.schema.alterTable("cx_users").addColumn("deleted_at", "timestamp").execute();
   },
   "002_cx_sessions": async (db) => {
     await db.schema
@@ -37,4 +34,6 @@ export const authMigrations: Record<string, Migration> = {
       )
       .execute();
   },
+  // Users get every common column (is_active, created_by, updated_by, deleted_at …) like any other table.
+  "003_cx_users_common": (db) => extendTable(db, "cx_users", []),
 };

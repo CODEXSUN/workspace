@@ -1,0 +1,69 @@
+import type { ActivityEntry } from "./activity.ts";
+import type { ListQuery, ListResult } from "./list.ts";
+import type { Problem } from "./problem.ts";
+
+/** A failed request. `fields` holds per-field messages from the server (422), ready for a form. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly fields: Record<string, string>;
+  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+    super(message);
+    this.status = status;
+    this.fields = fields;
+  }
+}
+
+/** fetch with the session cookie, JSON in and out, one error type. */
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...init,
+    headers: init.body
+      ? { "content-type": "application/json", accept: "application/json" }
+      : { accept: "application/json" },
+  });
+  if (response.status === 204) return undefined as T;
+  const body = (await response.json().catch(() => null)) as
+    | (Problem & Record<string, unknown>)
+    | null;
+  if (!response.ok) {
+    const fields = Object.fromEntries(
+      (body?.issues ?? []).map((issue) => [String(issue.path[0]), issue.message]),
+    );
+    throw new ApiError(
+      body?.title ?? "Something went wrong. Please try again.",
+      response.status,
+      fields,
+    );
+  }
+  return body as T;
+}
+
+const toQuery = (query: ListQuery) => {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query))
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  const text = params.toString();
+  return text ? `?${text}` : "";
+};
+
+/**
+ * The typed API of one module, from its path. Same 7 calls for every module:
+ *   export const usersApi = resourceClient<User, UserInput>(usersPath);
+ */
+export function resourceClient<T, Input>(path: string) {
+  return {
+    list: (query: ListQuery = {}) => request<ListResult<T>>(`${path}${toQuery(query)}`),
+    get: (uuid: string) => request<T>(`${path}/${uuid}`),
+    create: (values: Input) => request<T>(path, { method: "POST", body: JSON.stringify(values) }),
+    update: (uuid: string, values: Partial<Input>) =>
+      request<T>(`${path}/${uuid}`, { method: "PATCH", body: JSON.stringify(values) }),
+    remove: (uuid: string) => request<void>(`${path}/${uuid}`, { method: "DELETE" }),
+    history: (uuid: string) => request<ActivityEntry[]>(`${path}/${uuid}/history`),
+    restore: (uuid: string, version?: string) =>
+      request<T>(`${path}/${uuid}/restore`, {
+        method: "POST",
+        body: JSON.stringify(version ? { version } : {}),
+      }),
+  };
+}

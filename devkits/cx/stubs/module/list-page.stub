@@ -26,7 +26,7 @@ export function {{COMPONENT_NAME}}ListPage() {
     setLoading(true);
     setError("");
     try {
-      setRows((await {{CAMEL}}Api.list()).items);
+      setRows((await {{CAMEL}}Api.list({ per_page: 500 })).items);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load {{ENTITY_LOWER}}.");
     } finally {

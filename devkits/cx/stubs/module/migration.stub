@@ -1,8 +1,12 @@
-import { createBaseTable, type Migration } from "@codexsun/framework";
+import { createTable, type Migration } from "@codexsun/framework";
 
-/** Table {{TABLE}} (app-unique name, so many apps can share one stack database). Add a new migration for later changes. */
+/**
+ * Table {{TABLE}}. createTable adds the common columns itself (id, uuid, is_active, created_by, updated_by,
+ * created_at, updated_at, deleted_at); list only this module's own columns here.
+ * For later changes add a new migration; never edit one that has run.
+ */
 export const {{CAMEL}}Migration: Migration = (db) =>
-  createBaseTable(db, "{{TABLE}}", (table) =>
+  createTable(db, "{{TABLE}}", (table) =>
     table
 {{COLUMNS_BUILD}},
   );

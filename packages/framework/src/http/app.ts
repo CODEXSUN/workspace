@@ -4,7 +4,7 @@ import fastifyStatic from "@fastify/static";
 import swagger from "@fastify/swagger";
 import swaggerUi from "@fastify/swagger-ui";
 import Fastify, { type FastifyInstance } from "fastify";
-import type { Env } from "./env.ts";
+import type { Env } from "../env.ts";
 import { registerErrorHandler } from "./errors.ts";
 
 export type CreateAppOptions = {

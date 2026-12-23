@@ -1,0 +1,19 @@
+import { type BaseRecord, defineSchema } from "@codexsun/contracts";
+import { z } from "zod";
+
+/**
+ * {{SINGULAR_LABEL}}: its own fields, defined once here and used by the API, the seed and the web form.
+ * The common fields (uuid, is_active, created_by, updated_by, created_at, updated_at) come from the standard.
+ */
+export const {{MODEL_NAME}}Schema = defineSchema({
+{{SCHEMA_FIELDS}}
+});
+
+/** What a form sends. */
+export type {{MODEL_NAME}}Input = z.input<typeof {{MODEL_NAME}}Schema>;
+
+/** What the API returns. Write-only fields (passwords) are never in it. */
+export type {{MODEL_NAME}} = BaseRecord & Omit<z.output<typeof {{MODEL_NAME}}Schema>, "is_active" | {{SECRET_KEYS}}>;
+
+/** API path of this module. */
+export const {{CAMEL}}Path = "/api/{{ENTITY_SLUG}}";
