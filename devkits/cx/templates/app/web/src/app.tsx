@@ -1,17 +1,19 @@
-import { AuthGate, AuthProvider, createMemoryAuthClient, deskPathForRole, useAuth } from "@codexsun/ui/web";
-import { useEffect } from "react";
+import { AuthGate, AuthProvider, createMemoryAuthClient, deskPathForRole, GlobalLoader, useAuth } from "@codexsun/ui/web";
+import { lazy, Suspense, useEffect } from "react";
 import { brand } from "./brand.ts";
 import { adminDesk } from "./desks/admin/menu.ts";
-import { DeskShell } from "./desks/desk-shell.tsx";
 import { saDesk } from "./desks/sa/menu.ts";
 import type { DeskConfig } from "./desks/types.ts";
 import { userDesk } from "./desks/user/menu.ts";
 import { navigate, usePath } from "./navigation.ts";
-import { Site } from "./site/site.tsx";
 
 // Frontend only for now: dev accounts sa@sa.test, admin@admin.test, user@user.test (password "password").
 // Replace with a client that calls this app's server once auth is approved.
 const authClient = createMemoryAuthClient();
+
+// Split by area: a visitor downloads only the public site; desks load when someone opens them.
+const Site = lazy(() => import("./site/site.tsx").then((module) => ({ default: module.Site })));
+const DeskShell = lazy(() => import("./desks/desk-shell.tsx").then((module) => ({ default: module.DeskShell })));
 
 const desks: Record<string, DeskConfig> = { "/sa": saDesk, "/admin": adminDesk, "/app": userDesk };
 const deskPath = /^\/(app|admin|sa)(\/|$)/;
@@ -27,6 +29,7 @@ export function App() {
   const path = usePath();
   return (
     <AuthProvider client={authClient}>
+      <Suspense fallback={<GlobalLoader />}>
       {path === "/login" ? (
         <AuthGate login={login}>
           <GoToDesk />
@@ -38,6 +41,7 @@ export function App() {
       ) : (
         <Site path={path} />
       )}
+      </Suspense>
     </AuthProvider>
   );
 }
