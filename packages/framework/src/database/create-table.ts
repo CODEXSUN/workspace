@@ -1,41 +1,44 @@
-import type { ColumnDefinitionBuilder, CreateTableBuilder } from "kysely";
+import type { CreateTableBuilder } from "kysely";
+import type { ColumnSpec } from "./columns.ts";
 import { type MigrationDb, sql } from "./connection.ts";
-
-type Build = (column: ColumnDefinitionBuilder) => ColumnDefinitionBuilder;
 
 /**
  * The common columns every table has (fixed standard), in this order:
  * id (internal) · uuid (8, public) · <module columns> · is_active · created_by · updated_by · created_at · updated_at · deleted_at
  */
-export const COMMON_COLUMNS: Array<[string, string, Build]> = [
+export const COMMON_COLUMNS: ColumnSpec[] = [
   ["is_active", "boolean", (column) => column.notNull().defaultTo(true)],
-  ["created_by", "char(8)", (column) => column],
-  ["updated_by", "char(8)", (column) => column],
+  ["created_by", "char(8)"],
+  ["updated_by", "char(8)"],
   ["created_at", "timestamp", (column) => column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`)],
   ["updated_at", "timestamp", (column) => column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`)],
-  ["deleted_at", "timestamp", (column) => column],
+  ["deleted_at", "timestamp"],
 ];
 
+type Table = CreateTableBuilder<string, never>;
+
 /**
- * Creates a module table with all common columns. `build` adds only the module's own columns.
+ * Creates a module table with all common columns. List only the module's own columns:
  *
- *   createTable(db, "texlabs_samples", (table) => table.addColumn("code", "varchar(190)", (c) => c.notNull()))
+ *   createTable(db, "texlabs_samples", [column.text("code"), column.date("received_on")])
+ *
+ * For anything the helpers cannot say (indexes, foreign keys), pass a builder instead: (table) => table.addColumn(…).
  */
 export async function createTable(
   db: MigrationDb,
   name: string,
-  build: (table: CreateTableBuilder<string, never>) => CreateTableBuilder<string, never>,
+  columns: ColumnSpec[] | ((table: Table) => Table),
 ): Promise<void> {
   let table = db.schema
     .createTable(name)
     .ifNotExists()
     .addColumn("id", "integer", (column) => column.primaryKey().autoIncrement())
-    .addColumn("uuid", "char(8)", (column) =>
-      column.notNull().unique(),
-    ) as unknown as CreateTableBuilder<string, never>;
-  table = build(table);
-  for (const [column, type, apply] of COMMON_COLUMNS) {
-    table = table.addColumn(column, type as never, apply);
-  }
+    .addColumn("uuid", "char(8)", (column) => column.notNull().unique()) as unknown as Table;
+  if (typeof columns === "function") table = columns(table);
+  else
+    for (const [column, type, build] of columns)
+      table = table.addColumn(column, type as never, build ?? ((c) => c));
+  for (const [column, type, build] of COMMON_COLUMNS)
+    table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();
 }

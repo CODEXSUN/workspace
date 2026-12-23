@@ -1,12 +1,10 @@
-import { createTable, type Migration } from "@codexsun/framework";
+import { column, createTable, type Migration } from "@codexsun/framework";{{MIGRATION_IMPORTS}}
 
 /**
- * Table {{TABLE}}. createTable adds the common columns itself (id, uuid, is_active, created_by, updated_by,
- * created_at, updated_at, deleted_at); list only this module's own columns here.
- * For later changes add a new migration; never edit one that has run.
+ * Table {{TABLE}}: only this module's own columns. The common ones (id, uuid, is_active, created_by, updated_by,
+ * created_at, updated_at, deleted_at) are added for you. For later changes add a new migration; never edit one that has run.
  */
 export const {{CAMEL}}Migration: Migration = (db) =>
-  createTable(db, "{{TABLE}}", (table) =>
-    table
-{{COLUMNS_BUILD}},
-  );
+  createTable(db, "{{TABLE}}", [
+{{COLUMN_SPECS}}
+  ]);

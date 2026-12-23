@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
@@ -128,6 +129,25 @@ const hash = (text: string) => createHash("sha256").update(text).digest("hex");
  * Writes the plan. With a manifest (apps/<app>/.cx/generated.json) --force only replaces files that are still exactly
  * what cx last wrote; files someone edited are kept and listed. Files with the cx marker are always regenerated.
  */
+/**
+ * Generated code goes through Biome (format + import order) before it is compared or written, so a file that
+ * Biome later touches still counts as "not edited" and --force can replace it. Falls back to the raw text.
+ */
+const biomeBin = join(root, "node_modules/@biomejs/biome/bin/biome");
+function tidy(path: string, content: string): string {
+  if (!/\.(ts|tsx|json)$/u.test(path) || !existsSync(biomeBin)) return content;
+  try {
+    const out = execFileSync(process.execPath, [biomeBin, "check", "--write", `--stdin-file-path=${relative(root, path)}`], {
+      input: content,
+      encoding: "utf8",
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    return out.trim() ? out : content;
+  } catch {
+    return content;
+  }
+}
+
 async function writePlan(
   plan: Map<string, string>,
   dryRun: boolean,
@@ -142,7 +162,8 @@ async function writePlan(
       ? (JSON.parse(await readFile(manifestPath, "utf8")) as Record<string, string>)
       : {};
   const key = (path: string) => relative(root, path).replaceAll("\\", "/");
-  for (const [path, content] of plan) {
+  for (const [path, raw] of plan) {
+    const content = tidy(path, raw);
     const exists = existsSync(path);
     const current = exists ? await readFile(path, "utf8") : undefined;
     if (current === content) {
@@ -497,72 +518,45 @@ const camel = (value: string) => {
   return p.charAt(0).toLowerCase() + p.slice(1);
 };
 
-/** One field → zod rule, DB column, list column, form field. Everything else is built from these. */
-function moduleField(field: Field) {
+/**
+ * One field → its contract rule (field.*), its column (column.*), sample value and form start value.
+ * Select fields get a const list in the contract (e.g. userRoleOptions), reused by the migration and the form.
+ */
+function moduleField(field: Field, model: string) {
   const name = field.name;
   const label = title(name);
   const options = field.options ?? [];
+  const list = `${camel(model)}${pascal(name)}Options`;
+  const q = JSON.stringify;
   switch (field.type) {
     case "email":
-      return {
-        zod: `z.email().max(190)`,
-        column: `.addColumn("${name}", "varchar(190)", (c) => c.notNull())`,
-        sample: (i: number) => `"sample${i}@example.test"`,
-        initial: `""`,
-      };
+      return { zod: "field.email()", column: `column.email(${q(name)})`, sample: (i: number) => `"sample${i}@example.test"`, initial: '""' };
     case "phone":
     case "tel":
-      return {
-        zod: `z.string().trim().min(1, "${label} is required").max(32)`,
-        column: `.addColumn("${name}", "varchar(32)", (c) => c.notNull())`,
-        sample: (i: number) => `"+91 98765 4321${i}"`,
-        initial: `""`,
-      };
+      return { zod: `field.phone(${q(label)})`, column: `column.phone(${q(name)})`, sample: (i: number) => `"+91 98765 4321${i}"`, initial: '""' };
     case "number":
-      return {
-        zod: `z.coerce.number()`,
-        column: `.addColumn("${name}", "decimal(15,2)", (c) => c.notNull().defaultTo(0))`,
-        sample: (i: number) => String(10 * i),
-        initial: `""`,
-      };
+      return { zod: "field.number()", column: `column.number(${q(name)})`, sample: (i: number) => String(10 * i), initial: '""' };
     case "date":
-      return {
-        zod: `z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/, "Use a date")`,
-        column: `.addColumn("${name}", "date", (c) => c.notNull())`,
-        sample: (i: number) => `"2026-12-${String(i).padStart(2, "0")}"`,
-        initial: `""`,
-      };
+      return { zod: "field.date()", column: `column.date(${q(name)})`, sample: (i: number) => `"2026-12-${String(i).padStart(2, "0")}"`, initial: '""' };
     case "password":
-      // Write-only: stored as <name>_hash by the service, never listed, never returned. Blank on edit = keep.
-      return {
-        zod: `z.string().max(190).refine((value) => value === "" || value.length >= 8, "Use at least 8 characters").default("")`,
-        column: `.addColumn("${name}_hash", "varchar(255)", (c) => c.notNull())`,
-        sample: (i: number) => `"sample-pass-${i}"`,
-        initial: `""`,
-      };
+      // Write-only: stored as <name>_hash by the hashesPassword behaviour, never listed or returned. Blank on edit = keep.
+      return { zod: "field.password()", column: `column.password(${q(name)})`, sample: (i: number) => `"sample-pass-${i}"`, initial: '""' };
     case "textarea":
-      return {
-        zod: `z.string().max(5000).default("")`,
-        column: `.addColumn("${name}", "text")`,
-        sample: () => `""`,
-        initial: `""`,
-      };
+      return { zod: "field.longText()", column: `column.longText(${q(name)})`, sample: () => '""', initial: '""' };
     case "select":
       return {
-        zod: `z.enum([${options.map((o) => JSON.stringify(o)).join(", ")}])`,
-        column: `.addColumn("${name}", "varchar(32)", (c) => c.notNull().defaultTo(${JSON.stringify(options[0] ?? "")}))`,
-        sample: (i: number) => JSON.stringify(options[(i - 1) % Math.max(options.length, 1)] ?? ""),
-        initial: JSON.stringify(options[0] ?? ""),
+        zod: `field.select(${list})`,
+        column: `column.select(${q(name)}, ${list})`,
+        options: { name: list, values: options },
+        sample: (i: number) => q(options[(i - 1) % Math.max(options.length, 1)] ?? ""),
+        initial: q(options[0] ?? ""),
       };
     default:
       return {
-        zod: `z.string().trim().min(1, "${label} is required").max(190)`,
-        column: `.addColumn("${name}", "varchar(190)", (c) => c.notNull())`,
-        sample: (i: number) =>
-          name === "name"
-            ? JSON.stringify(["Asha Kumar", "Ravi Shankar", "Meena Raj"][(i - 1) % 3])
-            : `"${label} ${i}"`,
-        initial: `""`,
+        zod: `field.text(${q(label)})`,
+        column: `column.text(${q(name)})`,
+        sample: (i: number) => (name === "name" ? q(["Asha Kumar", "Ravi Shankar", "Meena Raj"][(i - 1) % 3]) : `"${label} ${i}"`),
+        initial: '""',
       };
   }
 }
@@ -628,7 +622,9 @@ async function makeModule(
   else config.entities.push(entity);
   config.generatedBy = "cx";
 
-  const mapped = fields.map((field) => ({ field, ...moduleField(field) }));
+  const mapped = fields.map((field) => ({ field, ...moduleField(field, singular) }));
+  const lists = mapped.flatMap((m) => ("options" in m && m.options ? [m.options] : []));
+  const listNames = lists.map((list) => list.name);
   const textish = fields
     .filter((field) => ["text", "email", "phone", "tel"].includes(field.type))
     .map((field) => JSON.stringify(field.name));
@@ -654,15 +650,18 @@ async function makeModule(
     REPOSITORY_OPTION: withRepository ? `\n  repository: ${pascal(entitySlug)}Repository,` : "",
     BEHAVIOURS: secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)})`).join(", "),
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
-    COLUMNS_BUILD: mapped.map((m) => `      ${m.column}`).join("\n"),
+    OPTION_LISTS: lists.length
+      ? `\n${lists.map((list) => `export const ${list.name} = [${list.values.map((v) => JSON.stringify(v)).join(", ")}] as const;`).join("\n")}\n`
+      : "",
+    MIGRATION_IMPORTS: listNames.length ? `\nimport { ${listNames.join(", ")} } from "@${appSlug}/shared/${entitySlug}";` : "",
+    FORM_IMPORTS: listNames.length ? `, ${listNames.join(", ")}` : "",
+    TO_OPTIONS_IMPORT: listNames.length ? `import { toOptions } from "@codexsun/contracts";\n` : "",
     SEARCHABLE: textish.join(", "),
     SAMPLE_INPUT: `{ ${mapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
     SEED_ROWS: [1, 2, 3]
       .map((i) => `  { ${mapped.map((m) => `${m.field.name}: ${m.sample(i)}`).join(", ")} },`)
       .join("\n"),
-    COLUMN_SPECS: mapped
-      .map((m) => `    ${m.column.replace(/^\.addColumn\((.*)\)$/su, "[$1]")},`)
-      .join("\n"),
+    COLUMN_SPECS: mapped.map((m) => `    ${m.column},`).join("\n"),
     LIST_COLUMNS: fields
       .filter((field) => field.type !== "password")
       .map(
@@ -675,7 +674,10 @@ async function makeModule(
       .join("\n"),
     FORM_FIELDS: fields
       .map((field) => {
-        const config = fieldConfig(field);
+        const config =
+          field.type === "select"
+            ? `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: true, options: toOptions(${camel(singular)}${pascal(field.name)}Options) },`
+            : fieldConfig(field);
         return field.type === "textarea" || field.type === "password"
           ? config.replace("required: true", "required: false")
           : config;

@@ -12,6 +12,7 @@ export {
   type IService,
   SYSTEM,
 } from "./contracts/index.ts";
+export { type ColumnSpec, column } from "./database/columns.ts";
 // Database: connection, migrations, tables with the common columns, 8-character public ids.
 export {
   type AnyTables,
@@ -23,7 +24,7 @@ export {
   sql,
 } from "./database/connection.ts";
 export { COMMON_COLUMNS, createTable } from "./database/create-table.ts";
-export { type ColumnSpec, extendTable } from "./database/extend-table.ts";
+export { extendTable } from "./database/extend-table.ts";
 export { type Migration, runMigrations } from "./database/migrations.ts";
 export { uid } from "./database/uid.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";

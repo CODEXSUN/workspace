@@ -1,0 +1,43 @@
+import { z } from "zod";
+
+/**
+ * The field rules every module uses, defined once so all forms and APIs check the same way.
+ * Each pairs with the matching `column` helper in the migration (same name, same limits).
+ *
+ *   export const SampleSchema = defineSchema({ code: field.text("Code"), status: field.select(sampleStatusOptions) });
+ */
+export const field = {
+  /** Short text, required, up to 190 characters. */
+  text: (label: string, max = 190) => z.string().trim().min(1, `${label} is required`).max(max),
+  /** Email, required. */
+  email: () => z.email("Enter a valid email").max(190),
+  /** Phone number, required. */
+  phone: (label = "Phone") => z.string().trim().min(1, `${label} is required`).max(32),
+  /** Number (money, quantity); text from a form is turned into a number. */
+  number: () => z.coerce.number(),
+  /** Date as YYYY-MM-DD. */
+  date: () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date"),
+  /** Long text, optional. */
+  longText: (max = 5000) => z.string().max(max).default(""),
+  /** One of a fixed list (keep the list as a const in the contract and reuse it). */
+  select: <const Options extends readonly [string, ...string[]]>(options: Options) =>
+    z.enum(options),
+  /** Password: at least 8 characters; blank on edit keeps the old one. Never returned by the API. */
+  password: () =>
+    z
+      .string()
+      .max(190)
+      .refine((value) => value === "" || value.length >= 8, "Use at least 8 characters")
+      .default(""),
+  /** Yes/no. */
+  boolean: () => z.boolean().default(false),
+  /** Link to another record by its public uuid. */
+  reference: (label: string) => z.string().length(8, `Pick a ${label.toLowerCase()}`),
+};
+
+/** A const list → select options for a form: ["in_stock"] → [{ value: "in_stock", label: "In stock" }]. */
+export const toOptions = (values: readonly string[]) =>
+  values.map((value) => {
+    const words = value.replaceAll("_", " ");
+    return { value, label: words.charAt(0).toUpperCase() + words.slice(1) };
+  });

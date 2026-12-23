@@ -1,14 +1,15 @@
 # @codexsun/platform 1.0.1
 
-Platform services for every codexsun app: users, sessions and sign-in (tenancy comes later).
+Platform services for every codexsun app: sign-in, roles and permissions (RBAC), and the history of every record.
 
 ```ts
-import { startServer } from "@codexsun/framework";
-import { platformMigrations, registerPlatform } from "@codexsun/platform";
-await startServer({ root, migrations: platformMigrations, register: registerPlatform });
+await startServer({ root, migrations: { ...platformMigrations, ...appMigrations },
+  register: (app, db) => registerPlatform(app, db, appModules) });
 ```
 
-API: `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me`. Session token in an httpOnly cookie (`cx_session`, Secure in production).
-Default desk users come from `.env` (`SA_/ADMIN_/USER_EMAIL` and `_PASSWORD`); existing users are never changed.
-
-Role guard: `requireUser(db)` (signed in) or `requireUser(db, ["admin", "sa"])` as a route preHandler; sets `request.user`.
+- **Sign-in:** `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (with `permissions`). httpOnly `cx_session`
+  cookie (Secure in production). Desk users come from `.env` (`SA_/ADMIN_/USER_EMAIL` and `_PASSWORD`).
+- **RBAC:** `cx_roles`, `cx_permissions`, `cx_role_permissions`. Every module route checks `<module>.<action>`.
+  sa = everything; admin gets every permission at start; user only what is granted.
+- **History:** `cx_activity` (who, when, what changed, the record before), written in the same transaction as the change.
+  `GET /api/<module>/:uuid/history`, `POST /api/<module>/:uuid/restore`, `GET /api/activity` (activity.view).

@@ -1,8 +1,8 @@
-import { extendTable, type Migration } from "@codexsun/framework";
+import { column, extendTable, type Migration } from "@codexsun/framework";{{MIGRATION_IMPORTS}}
 
 /**
  * {{TABLE}} is created elsewhere (for example cx_users, by the platform). This module only adds the columns that are
- * missing: its own fields and the common ones. For later changes add a new migration; never edit one that has run.
+ * missing: its own and the common ones. For later changes add a new migration; never edit one that has run.
  */
 export const {{CAMEL}}Migration: Migration = (db) =>
   extendTable(db, "{{TABLE}}", [

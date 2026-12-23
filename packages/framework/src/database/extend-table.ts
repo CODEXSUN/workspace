@@ -1,13 +1,6 @@
-import type { ColumnDefinitionBuilder } from "kysely";
+import type { ColumnSpec } from "./columns.ts";
 import type { MigrationDb } from "./connection.ts";
 import { COMMON_COLUMNS } from "./create-table.ts";
-
-/** [column, SQL type, optional builder], e.g. ["name", "varchar(190)", (c) => c.notNull()]. */
-export type ColumnSpec = [
-  string,
-  string,
-  ((column: ColumnDefinitionBuilder) => ColumnDefinitionBuilder)?,
-];
 
 /**
  * For a module whose table is created by someone else (e.g. users on the platform's cx_users): adds every common
