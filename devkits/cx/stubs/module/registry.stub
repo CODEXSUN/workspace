@@ -7,6 +7,11 @@ export const appMigrations: Record<string, Migration> = {
 {{MODULE_MIGRATIONS}}
 };
 
+/** Sample data, one per module. Development only: server.ts skips these in production. Each runs once. */
+export const appSeeds: Record<string, Migration> = {
+{{MODULE_SEEDS}}
+};
+
 /** Registers every module's API routes. */
 export async function registerModules(app: FastifyInstance, db: Database): Promise<void> {
 {{MODULE_REGISTER}}

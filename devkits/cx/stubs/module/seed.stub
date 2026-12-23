@@ -1,0 +1,24 @@
+import type { Database, Migration } from "@codexsun/framework";
+import { create{{COMPONENT_NAME}}Repo } from "./{{ENTITY_SLUG}}.repo.ts";
+import { type {{MODEL_NAME}}Input, {{MODEL_NAME}}Schema } from "./{{ENTITY_SLUG}}.schema.ts";
+import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";
+
+/** Sample {{ENTITY_LOWER}} for development. Edit freely; add as many rows as you like. */
+export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
+{{SEED_ROWS}}
+];
+
+/**
+ * Runs once per database, in development only (never in production). Goes through the service, so the same
+ * rules apply (e.g. passwords are hashed). A row that clashes with existing data (same unique value) is skipped.
+ */
+export const {{CAMEL}}Seed: Migration = async (db) => {
+  const service = new {{COMPONENT_NAME}}Service(create{{COMPONENT_NAME}}Repo(db as Database), {{MODEL_NAME}}Schema, "{{SINGULAR_LABEL}}");
+  for (const row of {{CAMEL}}Samples) {
+    try {
+      await service.create(row);
+    } catch (error) {
+      if ((error as { status?: number }).status !== 409) throw error;
+    }
+  }
+};

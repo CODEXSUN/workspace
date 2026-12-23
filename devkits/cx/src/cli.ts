@@ -14,6 +14,7 @@ const stubRoot = join(root, "devkits/cx/stubs");
 const MODULE_STUBS = [
   ["schema", "api/src/modules/${m}/${m}.schema.ts"],
   ["migration", "api/src/modules/${m}/${m}.migration.ts"],
+  ["seed", "api/src/modules/${m}/${m}.seed.ts"],
   ["repo", "api/src/modules/${m}/${m}.repo.ts"],
   ["service", "api/src/modules/${m}/${m}.service.ts"],
   ["routes", "api/src/modules/${m}/${m}.routes.ts"],
@@ -507,7 +508,7 @@ function moduleField(field: Field) {
       return {
         zod: `z.email().max(190)`,
         column: `.addColumn("${name}", "varchar(190)", (c) => c.notNull())`,
-        sample: `"${name}@example.test"`,
+        sample: (i: number) => `"sample${i}@example.test"`,
         initial: `""`,
       };
     case "phone":
@@ -515,21 +516,21 @@ function moduleField(field: Field) {
       return {
         zod: `z.string().trim().min(1, "${label} is required").max(32)`,
         column: `.addColumn("${name}", "varchar(32)", (c) => c.notNull())`,
-        sample: `"+91 98765 43210"`,
+        sample: (i: number) => `"+91 98765 4321${i}"`,
         initial: `""`,
       };
     case "number":
       return {
         zod: `z.coerce.number()`,
         column: `.addColumn("${name}", "decimal(15,2)", (c) => c.notNull().defaultTo(0))`,
-        sample: "10",
+        sample: (i: number) => String(10 * i),
         initial: `""`,
       };
     case "date":
       return {
         zod: `z.string().regex(/^\\d{4}-\\d{2}-\\d{2}$/, "Use a date")`,
         column: `.addColumn("${name}", "date", (c) => c.notNull())`,
-        sample: `"2026-12-23"`,
+        sample: (i: number) => `"2026-12-${String(i).padStart(2, "0")}"`,
         initial: `""`,
       };
     case "password":
@@ -537,28 +538,31 @@ function moduleField(field: Field) {
       return {
         zod: `z.string().max(190).refine((value) => value === "" || value.length >= 8, "Use at least 8 characters").default("")`,
         column: `.addColumn("${name}_hash", "varchar(255)", (c) => c.notNull())`,
-        sample: `"secret-pass-1"`,
+        sample: (i: number) => `"sample-pass-${i}"`,
         initial: `""`,
       };
     case "textarea":
       return {
         zod: `z.string().max(5000).default("")`,
         column: `.addColumn("${name}", "text")`,
-        sample: `""`,
+        sample: () => `""`,
         initial: `""`,
       };
     case "select":
       return {
         zod: `z.enum([${options.map((o) => JSON.stringify(o)).join(", ")}])`,
         column: `.addColumn("${name}", "varchar(32)", (c) => c.notNull().defaultTo(${JSON.stringify(options[0] ?? "")}))`,
-        sample: JSON.stringify(options[0] ?? ""),
+        sample: (i: number) => JSON.stringify(options[(i - 1) % Math.max(options.length, 1)] ?? ""),
         initial: JSON.stringify(options[0] ?? ""),
       };
     default:
       return {
         zod: `z.string().trim().min(1, "${label} is required").max(190)`,
         column: `.addColumn("${name}", "varchar(190)", (c) => c.notNull())`,
-        sample: `"${label} 1"`,
+        sample: (i: number) =>
+          name === "name"
+            ? JSON.stringify(["Asha Kumar", "Ravi Shankar", "Meena Raj"][(i - 1) % 3])
+            : `"${label} ${i}"`,
         initial: `""`,
       };
   }
@@ -646,7 +650,13 @@ async function makeModule(
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     COLUMNS_BUILD: mapped.map((m) => `      ${m.column}`).join("\n"),
     SEARCHABLE: textish.join(", "),
-    SAMPLE_INPUT: `{ ${mapped.map((m) => `${m.field.name}: ${m.sample}`).join(", ")} }`,
+    SAMPLE_INPUT: `{ ${mapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
+    SEED_ROWS: [1, 2, 3]
+      .map((i) => `  { ${mapped.map((m) => `${m.field.name}: ${m.sample(i)}`).join(", ")} },`)
+      .join("\n"),
+    COLUMN_SPECS: mapped
+      .map((m) => `    ${m.column.replace(/^\.addColumn\((.*)\)$/su, "[$1]")},`)
+      .join("\n"),
     LIST_COLUMNS: fields
       .filter((field) => field.type !== "password")
       .map(
@@ -670,29 +680,34 @@ async function makeModule(
   const apiDir = join(appRoot, "api/src/modules", entitySlug);
   const webDir = join(appRoot, "web/src/modules", entitySlug);
   for (const [name, out] of MODULE_STUBS) {
-    if (name === "migration" && options.table) continue; // existing table: its owner migrates it
+    // A module on an existing table (e.g. cx_users) owns an "extend" migration: it adds only missing columns.
+    const source = name === "migration" && options.table ? "migration-extend" : name;
     plan.set(
       join(appRoot, out.replaceAll("${m}", entitySlug)),
-      await stub(appRoot, "module", name, values),
+      await stub(appRoot, "module", source, values),
     );
   }
   // Module registry (api) — numbered migrations in cx.app.json order, starting at 101.
   const modules = config.entities.filter((item) => item.kind === "module");
-  const migrated = modules.filter((item) => !item.table);
   plan.set(
     join(appRoot, "api/src/modules/index.ts"),
     await stub(appRoot, "module", "registry", {
       MODULE_IMPORTS: modules
         .map((item) =>
           [
-            item.table
-              ? ""
-              : `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";\n`,
+            `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";`,
             `import { register${pascal(item.slug)} } from "./${item.slug}/${item.slug}.routes.ts";`,
-          ].join(""),
+            `import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`,
+          ].join("\n"),
         )
         .join("\n"),
-      MODULE_MIGRATIONS: migrated
+      MODULE_SEEDS: modules
+        .map(
+          (item, index) =>
+            `  "${901 + index}_seed_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Seed,`,
+        )
+        .join("\n"),
+      MODULE_MIGRATIONS: modules
         .map(
           (item, index) =>
             `  "${101 + index}_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Migration,`,

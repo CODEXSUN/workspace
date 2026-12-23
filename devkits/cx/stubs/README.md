@@ -7,7 +7,9 @@ An app can take its own copy: `pnpm cx stub publish <app>` → `apps/<app>/stubs
 | Stub | Makes | Edit by hand? |
 |---|---|---|
 | module/schema.stub | `api/src/modules/<m>/<m>.schema.ts` — fields (zod), the only place fields live | rarely |
-| module/migration.stub | `<m>.migration.ts` — the table `<app>_<m>` | add a new migration instead |
+| module/migration.stub | `<m>.migration.ts` — creates the table `<app>_<m>` | add a new migration instead |
+| module/migration-extend.stub | `<m>.migration.ts` when `--table` is used — adds only missing columns to that table | add a new migration instead |
+| module/seed.stub | `<m>.seed.ts` — 3 sample rows, runs once, development only, through the service | **yes, your sample data** |
 | module/repo.stub | `<m>.repo.ts` — DB access (BaseRepository) | rarely |
 | module/service.stub | `<m>.service.ts` — business rules (BaseService hooks) | **yes, here** |
 | module/routes.stub | `<m>.routes.ts` — `/api/<m>` CRUD + OpenAPI | rarely |

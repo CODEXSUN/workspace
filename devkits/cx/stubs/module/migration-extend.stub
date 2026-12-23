@@ -1,0 +1,10 @@
+import { extendTable, type Migration } from "@codexsun/framework";
+
+/**
+ * {{TABLE}} is created elsewhere (cx_users: by the platform). This module only makes sure every column its
+ * fields need exists. For later changes add a new migration; never edit one that has run.
+ */
+export const {{CAMEL}}Migration: Migration = (db) =>
+  extendTable(db, "{{TABLE}}", [
+{{COLUMN_SPECS}}
+  ]);
