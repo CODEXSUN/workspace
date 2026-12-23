@@ -1,6 +1,6 @@
 # CodexSun workspace
 
-Shared workspace for the UI package, its gallery, and the coditz/dootz worker workflow. Start with [mcp/docs/index.md](mcp/docs/index.md). Current path is `C:\workspace`; `D:\workspace` is an old backup. Workers share the same folder and use no branches or worktrees for now.
+Shared workspace for the UI package, its gallery, and the coditz/dootz worker workflow. Start with [mcp/docs/index.md](mcp/docs/index.md). Current path is `C:\workspace`; `D:\workspace` is an old backup. All development happens in worktrees under `C:\workspace\worktree\<name>` (`pnpm wt add <name>`); the main checkout stays clean on `main`.
 
 ## Folders
 

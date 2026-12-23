@@ -22,7 +22,8 @@
     "lint": "pnpm exec biome check .",
     "format": "pnpm exec biome check --write .",
     "test": "pnpm -r --if-present test",
-    "build": "pnpm -r --if-present build"
+    "build": "pnpm -r --if-present build",
+    "wt": "node tools/worktree.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.11",

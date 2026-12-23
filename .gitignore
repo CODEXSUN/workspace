@@ -34,3 +34,6 @@ report*.md
 /cxserver/
 /apps/texlabs/
 /apps/tconnect/
+
+# Development worktrees (pnpm wt add <name>) — each folder holds git worktrees of the repos
+/worktree/
