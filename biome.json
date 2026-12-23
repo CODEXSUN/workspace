@@ -20,7 +20,14 @@
       "!**/node_modules",
       "!**/.cx",
       "!**/report*.md",
-      "!devkits/cx/templates"
+      "!devkits/cx/templates",
+      "!apps/logicx-app",
+      "!cxserver/packages",
+      "!cxserver/devkits",
+      "!cxserver/stacks",
+      "!cxserver/tools",
+      "!cxserver/cxserver",
+      "!cxserver/CHANGELOG.md"
     ]
   },
   "css": {
