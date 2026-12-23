@@ -31,3 +31,6 @@ report*.md
 /designer/*
 !/designer/cx/
 /apps/logicx-app/
+/cxserver/
+/apps/texlabs/
+/apps/tconnect/
