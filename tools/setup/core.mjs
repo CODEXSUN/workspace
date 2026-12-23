@@ -184,14 +184,16 @@ async function setup(args) {
     run("pnpm", ["-r", "--if-present", "typecheck"]);
   }
   const worktree = profile === "core" ? "cxserver" : profile === "lead" ? null : profile;
-  if (worktree && !args.includes("--no-worktree")) {
+  const useWorktree = Boolean(worktree) && !args.includes("--no-worktree");
+  if (useWorktree) {
     step(`Worktree: develop in worktree/${worktree}`);
     run("node", ["tools/worktree.mjs", "add", worktree]);
     run("pnpm", ["install"], join(root, "worktree", worktree));
   }
   step("Ready");
   console.log(`  Read mcp/docs/index.md first (rules), then mcp/docs/05-tools/new-app.md.`);
-  if (worktree) console.log(`  Work in: ${join(root, "worktree", worktree)}`);
+  if (useWorktree) console.log(`  Work in: ${join(root, "worktree", worktree)}`);
+  else if (worktree) console.log(`  Create your worktree when ready: pnpm wt add ${worktree}`);
   console.log("  Check any time: pnpm doctor · Update all repos: pnpm sync");
 }
 

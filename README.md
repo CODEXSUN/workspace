@@ -1,5 +1,8 @@
 # CodexSun workspace
 
+**New developer?** Windows: `git clone https://github.com/CODEXSUN/workspace C:\\workspace` then `powershell -ExecutionPolicy Bypass -File C:\\workspace\\tools\\setup\\windows\\setup.ps1 -Profile tconnect`.
+Linux/WSL: `bash ~/workspace/tools/setup/linux/setup.sh --profile tconnect`. Full guide: [mcp/docs/05-tools/onboarding.md](mcp/docs/05-tools/onboarding.md).
+
 Shared workspace for the UI package, its gallery, and the coditz/dootz worker workflow. Start with [mcp/docs/index.md](mcp/docs/index.md). Current path is `C:\workspace`; `D:\workspace` is an old backup. All development happens in worktrees under `C:\workspace\worktree\<name>` (`pnpm wt add <name>`); the main checkout stays clean on `main`.
 
 ## Folders

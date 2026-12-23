@@ -1,0 +1,3 @@
+Worktree rule: development only in C:\workspace\worktree\<name>, branch worktree/<name>; never edit main checkout.
+
+Read-only audit request from Sundar: compare the shared UI package at C:\workspace\packages\ui with the LogicX embedded UI at C:\workspace\apps\logicx-app\frontend\src\ui. Identify structural/component/theme differences, overlap and likely sources of truth. Focus on the requested upcoming sequence: silver theme, main layout, list page, then selected upsert forms one by one. Do not modify code in this audit. Give a short summary plus an ordered, low-risk implementation sequence and any specific decisions/questions needed from Sundar. Do not touch mcp/ or unrelated files.
