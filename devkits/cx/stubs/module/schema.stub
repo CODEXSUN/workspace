@@ -6,4 +6,5 @@ export const {{MODEL_NAME}}Schema = z.object({
 });
 
 export type {{MODEL_NAME}}Input = z.input<typeof {{MODEL_NAME}}Schema>;
-export type {{MODEL_NAME}} = z.output<typeof {{MODEL_NAME}}Schema> & { uuid: string; created_at: string; updated_at: string };
+/** A stored record. Write-only fields (passwords) are never part of it. */
+export type {{MODEL_NAME}} = Omit<z.output<typeof {{MODEL_NAME}}Schema>, {{SECRET_KEYS}}> & { uuid: string; created_at: string; updated_at: string };

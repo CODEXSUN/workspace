@@ -4,7 +4,7 @@ import { create{{COMPONENT_NAME}}Repo } from "./{{ENTITY_SLUG}}.repo.ts";
 import { {{MODEL_NAME}}Schema } from "./{{ENTITY_SLUG}}.schema.ts";
 import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";
 
-/** /api/{{ENTITY_SLUG}}: list, get, create, update, delete. Signed-in users only (add roles: requireUser(db, ["admin"])). */
+/** /api/{{ENTITY_SLUG}}: list, get, create, update, delete. Who may call it follows the desk (cx make module --desk). */
 export function register{{COMPONENT_NAME}}(app: FastifyInstance, db: Database): void {
   const service = new {{COMPONENT_NAME}}Service(create{{COMPONENT_NAME}}Repo(db), {{MODEL_NAME}}Schema, "{{SINGULAR_LABEL}}");
   registerCrudRoutes(app, {
@@ -12,6 +12,6 @@ export function register{{COMPONENT_NAME}}(app: FastifyInstance, db: Database): 
     tag: "{{ENTITY_SLUG}}",
     service,
     schema: {{MODEL_NAME}}Schema,
-    guard: requireUser(db),
+    guard: {{GUARD}},
   });
 }

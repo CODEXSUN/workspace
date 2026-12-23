@@ -25,7 +25,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   const page = desk.pages.find((item) => inner === item.path || inner.startsWith(`${item.path}/`));
   // Every desk has Settings (theme, palette, density) from the footer button, even if its menu does not list it.
   const settings = inner === "/settings";
-  const route = resolveGeneratedRoute(inner);
+  const route = resolveGeneratedRoute(inner, desk.key);
   const go = (to: string) => () => navigate(`${desk.base}${to}` || "/");
 
   const sections = [...new Set(desk.pages.map((item) => item.section))];

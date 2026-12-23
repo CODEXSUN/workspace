@@ -21,6 +21,9 @@ export const authMigrations: Record<string, Migration> = {
       )
       .execute();
   },
+  "003_cx_users_soft_delete": async (db) => {
+    await db.schema.alterTable("cx_users").addColumn("deleted_at", "timestamp").execute();
+  },
   "002_cx_sessions": async (db) => {
     await db.schema
       .createTable("cx_sessions")

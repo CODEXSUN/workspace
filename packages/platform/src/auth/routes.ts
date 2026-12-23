@@ -55,6 +55,7 @@ export async function currentUser(
       "cx_sessions.expires_at",
     ])
     .where("cx_sessions.token_hash", "=", sha256(token))
+    .where("cx_users.deleted_at", "is", null)
     .executeTakeFirst();
   if (row?.status !== "active" || new Date(String(row.expires_at)) < new Date()) return null;
   return view(row as unknown as UserRow);
@@ -93,6 +94,7 @@ export async function registerAuth(
         .selectFrom("cx_users")
         .selectAll()
         .where("email", "=", email)
+        .where("deleted_at", "is", null)
         .executeTakeFirst()) as UserRow | undefined;
       // One message for every failure, so it does not reveal which emails exist.
       if (row?.status !== "active" || !(await verifyPassword(password, row.password_hash))) {

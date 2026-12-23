@@ -6,6 +6,8 @@ export type GeneratedEntity = {
   slug: string;
   label: string;
   singular: string;
+  /** Desk whose menu shows it: "user" (/app), "admin" (/admin) or "sa" (/sa). */
+  desk: "user" | "admin" | "sa";
   ListPage: ComponentType;
   FormPage: ComponentType;
 };
@@ -14,13 +16,16 @@ export const generatedEntities: GeneratedEntity[] = [
 {{ENTITY_ENTRIES}}
 ];
 
-export function resolveGeneratedRoute(path: string): {
+/** Entities shown in one desk's menu. */
+export const entitiesForDesk = (desk: GeneratedEntity["desk"]) => generatedEntities.filter((item) => item.desk === desk);
+
+export function resolveGeneratedRoute(path: string, desk: GeneratedEntity["desk"] = "user"): {
   entity: GeneratedEntity;
   kind: "list" | "form";
   id?: string;
 } | undefined {
   const parts = path.split("/").filter(Boolean);
-  const entity = generatedEntities.find((item) => item.slug === parts[0]);
+  const entity = entitiesForDesk(desk).find((item) => item.slug === parts[0]);
   if (!entity) return undefined;
   if (parts.length === 1) return { entity, kind: "list" };
   if (parts[1] === "new") return { entity, kind: "form" };

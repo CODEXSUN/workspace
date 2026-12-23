@@ -19,3 +19,13 @@ An app can take its own copy: `pnpm cx stub publish <app>` → `apps/<app>/stubs
 
 Placeholders: ENTITY_SLUG, ENTITY_LABEL, SINGULAR_LABEL, MODEL_NAME, COMPONENT_NAME, CAMEL, TABLE, SCHEMA_FIELDS,
 COLUMNS_BUILD, SEARCHABLE, SAMPLE_INPUT, LIST_COLUMNS, FORM_FIELDS, INITIAL_VALUES.
+
+## Options (`cx make module <app> <module> --fields "…" [options]`)
+
+| Option | Effect |
+|---|---|
+| `--desk user\|admin\|sa` | which desk menu shows it; the API guard follows (admin = admin + sa, sa = sa only). Default user (/app). |
+| `--table <name>` | use an existing table (e.g. `cx_users`); no migration is made. |
+| field `password` | write-only: hashed into `<name>_hash` by the service, never listed or returned; blank on edit keeps the old one. |
+
+Example (Users on the sign-in accounts): `pnpm cx make module texlabs users --table cx_users --desk admin --fields "name:text,email:email,role:select(user|admin|sa),status:select(active|inactive),password:password"`
