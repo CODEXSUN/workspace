@@ -129,7 +129,7 @@ export function checkApp(root: string, appSlug: string): number {
     for (const field of module.fields ?? []) {
       if (field.optional && !new RegExp(`\\b${field.name}:\\s*field\\.optional\\(`, "u").test(contractText))
         add(contract, 0, `optional field ${field.name} must use field.optional(...)`);
-      if (field.unique && !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(migrationText))
+      if (field.type !== "code" && field.unique && !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(migrationText))
         add(join(apiDir, `${m}.migration.ts`), 0, `unique field ${field.name} must use a unique column helper`);
       if (field.type === "code") {
         if (!contractText.includes(`${field.name}: field.code()`)) add(contract, 0, `generated code field ${field.name} must use field.code()`);
