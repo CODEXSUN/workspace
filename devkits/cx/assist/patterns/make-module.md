@@ -1,11 +1,11 @@
 # Make module (real data: database + API + list + form)
 
-`pnpm cx make module <app> <module> --fields "code:text,customer:text,ordered_on:date,status:select(open|done),notes:textarea"`
+`pnpm cx make module <app> <module> --fields "code:code(CL),name:text,phone:phone?,email:email?!,due:date?"`
 
 Options: `--table <name>` (default `<app>_<module>`; use an existing table such as `cx_users`), `--desk user|admin|sa`,
 `--routes` (adds `<m>.routes.ts`), `--repository` (adds `<m>.repository.ts`), `--force` (replace unedited files), `--dry-run`.
 
-Field types: text, email, phone, number, date, textarea (optional), password (write-only), select(a|b). All others are required.
+Field types: text, email, phone, number, date, textarea, password (write-only), select(a|b), and generated code(PREFIX) / code(PREFIX,yearly). Add `?` for an optional nullable field and `!` for a unique field; combine them as `email:email?!`. Optional form blanks save as SQL `NULL`. Generated codes are read-only in forms, searchable, unique, and assigned transactionally. Yearly codes include the current year and restart at 0001 each year. Passwords cannot be unique because they are stored as salted hashes.
 Never list the common fields (id, uuid, is_active, created_by, updated_by, created_at, updated_at, deleted_at): they are added for you.
 
 | Where                | File                                         | What                                                                                    |

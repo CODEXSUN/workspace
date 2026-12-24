@@ -75,6 +75,8 @@ export interface IBehaviour {
   readonly name: string;
   beforeCreate?(values: Record<string, unknown>, actor: Actor): Promise<Record<string, unknown>>;
   beforeUpdate?(values: Record<string, unknown>, actor: Actor): Promise<Record<string, unknown>>;
+  /** Transaction-only insert hook for atomic counters and other database-backed generated fields. */
+  beforeInsert?(values: Record<string, unknown>, actor: Actor, db: MigrationDb): Promise<Record<string, unknown>>;
 }
 
 /** What the platform gives every module when it registers. */

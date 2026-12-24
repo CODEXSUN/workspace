@@ -33,6 +33,11 @@ export const field = {
   boolean: () => z.boolean().default(false),
   /** Link to another record by its public uuid. */
   reference: (label: string) => z.string().length(8, `Pick a ${label.toLowerCase()}`),
+  /** Accept an omitted, blank or null value and store it as SQL NULL. */
+  optional: <T extends z.ZodType>(schema: T) =>
+    z.preprocess((value) => (value === undefined || value === "" ? null : value), schema.nullable()),
+  /** Filled by the framework's atomic sequence counter; clients may omit it on create. */
+  code: () => z.string().max(64).default(""),
 };
 
 /** A const list → select options for a form: ["in_stock"] → [{ value: "in_stock", label: "In stock" }]. */

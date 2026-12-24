@@ -138,8 +138,12 @@ export async function makeModule(
   const lists = mapped.flatMap((m) => ("options" in m && m.options ? [m.options] : []));
   const listNames = lists.map((list) => list.name);
   const textish = fields
-    .filter((field) => ["text", "email", "phone", "tel"].includes(field.type))
+    .filter((field) => ["text", "email", "phone", "tel", "code"].includes(field.type))
     .map((field) => JSON.stringify(field.name));
+  const behaviourImports = [
+    ...(secrets.length ? ["hashesPassword"] : []),
+    ...(fields.some((field) => field.type === "code") ? ["autoCode"] : []),
+  ];
   const values: Record<string, string> = {
     APP_SLUG: appSlug,
     ENTITY_SLUG: entitySlug,
@@ -155,7 +159,7 @@ export async function makeModule(
     SECRET_KEYS: secrets.length
       ? secrets.map((field) => JSON.stringify(field.name)).join(" | ")
       : "never",
-    BEHAVIOUR_IMPORTS: secrets.length ? ", hashesPassword" : "",
+    BEHAVIOUR_IMPORTS: behaviourImports.length ? `, ${behaviourImports.join(", ")}` : "",
     ROUTES_IMPORT: withRoutes
       ? `\nimport { ${camel(entitySlug)}Routes } from "./${entitySlug}.routes.ts";`
       : "",
@@ -164,7 +168,10 @@ export async function makeModule(
       ? `\nimport { ${pascal(entitySlug)}Repository } from "./${entitySlug}.repository.ts";`
       : "",
     REPOSITORY_OPTION: withRepository ? `\n  repository: ${pascal(entitySlug)}Repository,` : "",
-    BEHAVIOURS: secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)})`).join(", "),
+    BEHAVIOURS: [
+      ...secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)}, ${!field.optional})`),
+      ...fields.filter((field) => field.type === "code").map((field) => `autoCode(${JSON.stringify(field.name)}, ${JSON.stringify(field.prefix)}, ${Boolean(field.yearly)})`),
+    ].join(", "),
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     OPTION_LISTS: lists.length
       ? `\n${lists.map((list) => `export const ${list.name} = [${list.values.map((v) => JSON.stringify(v)).join(", ")}] as const;`).join("\n")}\n`
@@ -194,9 +201,9 @@ export async function makeModule(
       .map((field) => {
         const config =
           field.type === "select"
-            ? `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: true, options: toOptions(${camel(singular)}${pascal(field.name)}Options) },`
+            ? `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: ${!field.optional}, options: toOptions(${camel(singular)}${pascal(field.name)}Options) },`
             : fieldConfig(field);
-        return field.type === "textarea" || field.type === "password"
+        return field.type === "textarea" || (field.type === "password" && !field.optional)
           ? config.replace("required: true", "required: false")
           : config;
       })

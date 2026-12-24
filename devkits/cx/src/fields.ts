@@ -5,18 +5,33 @@ import type { Field } from "./core/types.ts";
 
 export function parseFields(input: string): Field[] {
   if (!input.trim()) fail("--fields must include at least one field.");
-  return input.split(",").map((part) => {
-    const match =
-      /^([a-z][a-z0-9_]*)\s*:\s*(text|email|phone|tel|number|date|textarea|password|select\(([^)]*)\))$/u.exec(
-        part.trim(),
-      );
-    if (!match) fail(`Invalid field "${part}". Use name:text or status:select(active|draft).`);
-    const field: Field = {
-      name: match[1],
-      type: match[2].startsWith("select(") ? "select" : match[2],
-    };
+  const parts: string[] = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < input.length; index += 1) {
+    if (input[index] === "(") depth += 1;
+    else if (input[index] === ")") depth -= 1;
+    else if (input[index] === "," && depth === 0) { parts.push(input.slice(start, index)); start = index + 1; }
+    if (depth < 0) fail("--fields has an unmatched closing parenthesis.");
+  }
+  if (depth !== 0) fail("--fields has an unmatched opening parenthesis.");
+  parts.push(input.slice(start));
+  return parts.map((part) => {
+    const match = /^([a-z][a-z0-9_]*)\s*:\s*(.+?)([?!]*)$/u.exec(part.trim());
+    if (!match) fail(`Invalid field "${part}". Use name:text, phone:phone? or email:email!.`);
+    const name = match[1] ?? "";
+    const type = match[2] ?? "";
+    const modifiers = match[3] ?? "";
+    if (new Set(modifiers).size !== modifiers.length) fail(`Field ${name} repeats an optional or unique marker.`);
+    const field: Field = { name, type: type.startsWith("select(") ? "select" : type, optional: modifiers.includes("?"), unique: modifiers.includes("!") };
+    const code = /^code\(([A-Z][A-Z0-9]{0,9})(?:,(yearly))?\)$/u.exec(type);
+    if (code) { field.type = "code"; field.prefix = code[1]; field.yearly = code[2] === "yearly"; field.unique = true; }
+    else if (!/^(?:text|email|phone|tel|number|date|textarea|password|select\([^)]*\))$/u.test(type))
+      fail(`Invalid field "${part}". Use name:text, phone:phone? or code(CL,yearly).`);
+    if (field.type === "password" && field.unique) fail(`Field ${name}: password cannot be unique because passwords are stored as salted hashes.`);
+    if (field.unique && name.length > (field.type === "textarea" ? 48 : 61)) fail(`Unique field ${name} is too long for a database index.`);
     if (field.type === "select") {
-      field.options = (match[3] ?? "")
+      field.options = (type.match(/^select\(([^)]*)\)$/u)?.[1] ?? "")
         .split("|")
         .map((option) => option.trim())
         .filter(Boolean);
@@ -38,11 +53,13 @@ export function fieldValue(field: Field, row: number) {
 }
 
 export function fieldConfig(field: Field) {
+  if (field.type === "code")
+    return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "input", required: false, readOnly: true, helper: "Assigned when saved" },`;
   if (field.type === "select") {
     const options = (field.options ?? [])
       .map((value) => `{ value: ${JSON.stringify(value)}, label: ${JSON.stringify(title(value))} }`)
       .join(", ");
-    return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: true, options: [${options}] },`;
+    return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: ${!field.optional}, options: [${options}] },`;
   }
   const inputType =
     field.type === "phone" || field.type === "tel"
@@ -52,7 +69,7 @@ export function fieldConfig(field: Field) {
         : undefined;
   const type =
     field.type === "date" ? "calendar" : field.type === "textarea" ? "textarea" : "input";
-  return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "${type}"${inputType ? `, inputType: "${inputType}"` : ""}, required: true },`;
+  return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "${type}"${inputType ? `, inputType: "${inputType}"` : ""}, required: ${!field.optional && field.type !== "textarea"} },`;
 }
 
 /**
@@ -63,65 +80,74 @@ export function moduleField(field: Field, model: string) {
   const name = field.name;
   const label = title(name);
   const options = field.options ?? [];
+  const optional = Boolean(field.optional);
+  const unique = Boolean(field.unique);
+  const wrap = (rule: string) => optional ? `field.optional(${rule})` : rule;
   const list = `${camel(model)}${pascal(name)}Options`;
   const q = JSON.stringify;
   switch (field.type) {
     case "email":
       return {
-        zod: "field.email()",
-        column: `column.email(${q(name)})`,
+        zod: wrap("field.email()"),
+        column: `column.email(${q(name)}, ${optional}, ${unique})`,
         sample: (i: number) => `"sample${i}@example.test"`,
         initial: '""',
       };
     case "phone":
     case "tel":
       return {
-        zod: `field.phone(${q(label)})`,
-        column: `column.phone(${q(name)})`,
+        zod: wrap(`field.phone(${q(label)})`),
+        column: `column.phone(${q(name)}, ${optional}, ${unique})`,
         sample: (i: number) => `"+91 98765 4321${i}"`,
         initial: '""',
       };
     case "number":
       return {
-        zod: "field.number()",
-        column: `column.number(${q(name)})`,
+        zod: wrap("field.number()"),
+        column: `column.number(${q(name)}, ${optional}, ${unique})`,
         sample: (i: number) => String(10 * i),
         initial: '""',
       };
     case "date":
       return {
-        zod: "field.date()",
-        column: `column.date(${q(name)})`,
+        zod: wrap("field.date()"),
+        column: `column.date(${q(name)}, ${optional}, ${unique})`,
         sample: (i: number) => `"2026-12-${String(i).padStart(2, "0")}"`,
         initial: '""',
       };
     case "password":
       // Write-only: stored as <name>_hash by the hashesPassword behaviour, never listed or returned. Blank on edit = keep.
       return {
-        zod: "field.password()",
-        column: `column.password(${q(name)})`,
+        zod: optional ? `field.optional(field.password())` : "field.password()",
+        column: `column.password(${q(name)}, ${optional})`,
         sample: (i: number) => `"sample-pass-${i}"`,
         initial: '""',
       };
     case "textarea":
       return {
-        zod: "field.longText()",
-        column: `column.longText(${q(name)})`,
+        zod: optional ? "field.optional(field.longText())" : "field.longText()",
+        column: `column.longText(${q(name)}, true, ${unique})`,
         sample: () => '""',
         initial: '""',
       };
     case "select":
       return {
-        zod: `field.select(${list})`,
-        column: `column.select(${q(name)}, ${list})`,
+        zod: wrap(`field.select(${list})`),
+        column: `column.select(${q(name)}, ${list}, ${optional}, ${unique})`,
         options: { name: list, values: options },
         sample: (i: number) => q(options[(i - 1) % Math.max(options.length, 1)] ?? ""),
         initial: q(options[0] ?? ""),
       };
     default:
+      if (field.type === "code") return {
+        zod: "field.code()",
+        column: `column.code(${q(name)}, ${optional})`,
+        sample: () => '""',
+        initial: '""',
+      };
       return {
-        zod: `field.text(${q(label)})`,
-        column: `column.text(${q(name)})`,
+        zod: wrap(`field.text(${q(label)})`),
+        column: `column.text(${q(name)}, 190, ${optional}, ${unique})`,
         sample: (i: number) =>
           name === "name"
             ? q(["Asha Kumar", "Ravi Shankar", "Meena Raj"][(i - 1) % 3])

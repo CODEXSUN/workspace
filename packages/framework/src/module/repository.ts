@@ -14,7 +14,7 @@ const HIDDEN = new Set(["id", "deleted_at", "password_hash"]);
 function toRecord<T>(row: Row): T {
   const record: Row = {};
   for (const [key, value] of Object.entries(row)) {
-    if (HIDDEN.has(key)) continue;
+    if (HIDDEN.has(key) || key.endsWith("_unique_digest")) continue;
     record[key] = key === "is_active" ? Boolean(value) : value;
   }
   return record as T;
@@ -32,6 +32,10 @@ function decodeCursor(cursor: string): number {
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "ER_DUP_ENTRY";
 const isUuidClash = (error: unknown) =>
   isDuplicate(error) && String((error as Error).message).includes("uuid");
+const duplicateLabel = (error: unknown) => {
+  const key = String((error as Error).message).match(/for key ['`"](?:[^.'`"]+\.)?uq_([a-z0-9_]+)['`"]$/iu)?.[1];
+  return key?.replaceAll("_", " ").replace(/\b\w/gu, (letter) => letter.toUpperCase());
+};
 
 /**
  * Data access for one table: paging, search, sort, active filter, soft delete and restore.
@@ -178,8 +182,10 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
         return (await this.find(uuid)) as T;
       } catch (error) {
         if (isUuidClash(error)) continue; // very rare: make a new code and try again
-        if (isDuplicate(error))
-          throw new HttpError(409, "conflict", "A record with the same value already exists.");
+        if (isDuplicate(error)) {
+          const label = duplicateLabel(error);
+          throw new HttpError(409, "conflict", label ? `This ${label} is already used.` : "A record with the same value already exists.");
+        }
         throw error;
       }
     }
@@ -196,8 +202,10 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
         .executeTakeFirst();
       return Number(result.numUpdatedRows) ? this.find(uuid) : undefined;
     } catch (error) {
-      if (isDuplicate(error))
-        throw new HttpError(409, "conflict", "A record with the same value already exists.");
+      if (isDuplicate(error)) {
+        const label = duplicateLabel(error);
+        throw new HttpError(409, "conflict", label ? `This ${label} is already used.` : "A record with the same value already exists.");
+      }
       throw error;
     }
   }

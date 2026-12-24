@@ -6,6 +6,7 @@ import { registerAuth } from "./auth/routes.ts";
 import { seedDeskUsers } from "./auth/seed.ts";
 import { registerModules } from "./context.ts";
 import { rbacMigrations } from "./rbac/migrations.ts";
+import { sequenceMigrations } from "./sequences/migrations.ts";
 
 export { activityLog, recentActivity } from "./activity/log.ts";
 export { requireUser } from "./auth/guard.ts";
@@ -15,7 +16,7 @@ export { createModuleContext } from "./context.ts";
 export { permissionsOf, syncPermissions } from "./rbac/rbac.ts";
 
 /** All platform migrations (users, sessions, roles, permissions, activity), run before the app's own. */
-export const platformMigrations = { ...authMigrations, ...rbacMigrations, ...activityMigrations };
+export const platformMigrations = { ...authMigrations, ...rbacMigrations, ...activityMigrations, ...sequenceMigrations };
 
 /**
  * Sign-in API, desk users from .env, then every module (routes + permissions) and the activity API.

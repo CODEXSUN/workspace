@@ -59,7 +59,9 @@ Placeholders: APP_SLUG, ENTITY_SLUG, ENTITY_LABEL, SINGULAR_LABEL, MODEL_NAME, C
 REPOSITORY_IMPORT, REPOSITORY_OPTION, ROUTES_IMPORT, ROUTES_OPTION, SCHEMA_FIELDS, COLUMNS_BUILD, COLUMN_SPECS, SEARCHABLE, BEHAVIOURS, SAMPLE_INPUT, SEED_ROWS, LIST_COLUMNS, FORM_FIELDS,
 INITIAL_VALUES.
 
-## Options (`cx make module <app> <module> --fields "…" [options]`)
+## Fields and options (`cx make module <app> <module> --fields "…" [options]`)
+
+Use `?` for an optional field and `!` for a unique field. Markers can combine (`email:email?!`). Blank optional values are accepted by the contract and stored as `NULL`; optional inputs are not required in the generated form. `code(PREFIX)` and `code(PREFIX,yearly)` are generated, read-only, unique codes; for example `code:code(CL)` yields `CL-0001`, and `code:code(CRN,yearly)` yields `CRN-2026-0001`. A shared row-locked `cx_sequences` counter prevents repeats after deletion and under concurrent saves. Passwords cannot be unique because their stored hashes are salted.
 
 | Option                   | Effect                                                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
