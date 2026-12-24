@@ -38,8 +38,13 @@ export async function createTable(
     .addColumn("uuid", "char(8)", (column) => column.notNull().unique()) as unknown as Table;
   if (typeof columns === "function") table = columns(table);
   else
-    for (const [column, type, build] of columns)
+    for (const [column, type, build, options] of columns) {
       table = table.addColumn(column, type as never, build ?? ((c) => c));
+      if (options?.hash)
+        table = table.addColumn(`${column}_unique_digest`, "char(64)", (c) =>
+          c.generatedAlwaysAs(sql`sha2(${sql.ref(column)}, 256)`).stored(),
+        );
+    }
   for (const [column, type, build] of COMMON_COLUMNS)
     table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();
@@ -57,12 +62,12 @@ export async function addIndexes(
   table: string,
   columns: ColumnSpec[],
 ): Promise<void> {
-  for (const [column, , , options] of columns)
-    if (options?.index)
-      await db.schema
-        .createIndex(`${table}_${column}`)
-        .ifNotExists()
-        .on(table)
-        .column(column)
-        .execute();
+  for (const [column, , , options] of columns) {
+    if (options?.index || options?.unique) {
+      let index = db.schema.createIndex(options.unique ? `uq_${column}` : `${table}_${column}`).ifNotExists().on(table).column(column);
+      if (options.hash) index = db.schema.createIndex(`uq_${column}`).ifNotExists().on(table).column(`${column}_unique_digest`);
+      if (options.unique) index = index.unique();
+      await index.execute();
+    }
+  }
 }

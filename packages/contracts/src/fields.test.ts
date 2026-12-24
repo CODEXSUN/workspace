@@ -22,6 +22,16 @@ test("defineSchema adds is_active (default true)", () => {
   assert.deepEqual(schema.parse({ code: "A1" }), { code: "A1", is_active: true });
 });
 
+test("optional fields accept missing, blank and null values as null", () => {
+  const optionalEmail = field.optional(field.email());
+  assert.equal(optionalEmail.parse(undefined), null);
+  assert.equal(optionalEmail.parse(""), null);
+  assert.equal(optionalEmail.parse(null), null);
+  assert.equal(optionalEmail.parse("person@example.test"), "person@example.test");
+  assert.equal(field.optional(field.number()).parse(""), null);
+  assert.equal(field.optional(field.date()).parse(null), null);
+});
+
 test("toOptions makes readable labels", () => {
   assert.deepEqual(toOptions(["in_stock", "sa"]), [
     { value: "in_stock", label: "In stock" },

@@ -2,6 +2,7 @@
 export type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 // Behaviours: reusable one-line logic for modules.
 export { hashesPassword } from "./behaviours/hashes-password.ts";
+export { autoCode, formatCode, nextCode } from "./behaviours/auto-code.ts";
 // Contracts (interfaces): what a repository, service, behaviour, activity log and module context must do.
 export {
   type Actor,

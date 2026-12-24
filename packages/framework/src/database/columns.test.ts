@@ -14,6 +14,10 @@ test("column helpers give name and SQL type", () => {
   ]);
   assert.deepEqual(column.password().slice(0, 2), ["password_hash", "varchar(255)"]);
   assert.deepEqual(column.reference("customer_uuid").slice(0, 2), ["customer_uuid", "char(8)"]);
+  assert.equal(column.email("email", true, true)[2], undefined);
+  assert.deepEqual(column.email("email", true, true)[3], { unique: true });
+  assert.deepEqual(column.code("code")[3], { unique: true });
+  assert.deepEqual(column.longText("notes", true, true)[3], { unique: true, hash: true });
 });
 
 test("common columns are the fixed standard, in order", () => {
@@ -42,6 +46,9 @@ test("every column type is accepted by the database builder", () => {
     column.password(),
     column.boolean("b"),
     column.reference("r"),
+    column.code("code"),
+    column.email("unique_email", true, true),
+    column.longText("unique_notes", true, true),
     ...COMMON_COLUMNS,
   ];
   let table = db.schema.createTable("t").addColumn("id", "integer");

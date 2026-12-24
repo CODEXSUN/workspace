@@ -70,7 +70,9 @@ export class Service<T extends BaseRecord> implements IService<T> {
       values = (await behaviour.beforeCreate?.(values, actor)) ?? values;
     values = await this.beforeCreate(values, actor);
 
-    return this.inTransaction(actor, async (repo, log) => {
+    return this.inTransaction(actor, async (repo, log, db) => {
+      for (const behaviour of this.deps.behaviours)
+        values = (await behaviour.beforeInsert?.(values, actor, db)) ?? values;
       const record = await repo.insert(values, actor);
       await log("create", record.uuid, null, record);
       await this.afterSave(record, actor);

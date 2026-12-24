@@ -1,5 +1,5 @@
 import type { ColumnSpec } from "./columns.ts";
-import type { MigrationDb } from "./connection.ts";
+import { type MigrationDb, sql } from "./connection.ts";
 import { addIndexes, COMMON_COLUMNS } from "./create-table.ts";
 import { physicalTable } from "./prefix.ts";
 
@@ -21,12 +21,17 @@ export async function extendTable(
   const existing = await columnsOf(db, real);
   if (!existing)
     throw new Error(`extendTable: table ${real} does not exist (its owner must create it first).`);
-  for (const [column, type, build] of [...columns, ...COMMON_COLUMNS]) {
-    if (existing.has(column)) continue;
-    await db.schema
-      .alterTable(real)
-      .addColumn(column, type as never, build ?? ((c) => c))
-      .execute();
+  for (const [column, type, build, options] of [...columns, ...COMMON_COLUMNS]) {
+    if (!existing.has(column))
+      await db.schema
+        .alterTable(real)
+        .addColumn(column, type as never, build ?? ((c) => c))
+        .execute();
+    if (options?.hash && !existing.has(`${column}_unique_digest`)) {
+      await db.schema.alterTable(real).addColumn(`${column}_unique_digest`, "char(64)", (c) =>
+        c.generatedAlwaysAs(sql`sha2(${sql.ref(column)}, 256)`).stored(),
+      ).execute();
+    }
   }
   await addIndexes(db, real, columns);
 }

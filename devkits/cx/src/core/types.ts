@@ -12,7 +12,17 @@ export const MODULE_STUBS = [
   ["form-page", "web/src/modules/<m>/form.page.tsx"],
 ] as const;
 
-export type Field = { name: string; type: string; options?: string[] };
+export type Field = {
+  name: string;
+  type: string;
+  options?: string[];
+  optional?: boolean;
+  unique?: boolean;
+  prefix?: string;
+  yearly?: boolean;
+  codePattern?: string;
+  start?: number;
+};
 
 export type DeskKey = "user" | "admin" | "sa";
 

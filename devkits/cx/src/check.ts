@@ -14,6 +14,7 @@ type Module = {
   routes?: boolean;
   repository?: boolean;
   migrations?: string[];
+  fields?: Array<{ name: string; type: string; optional?: boolean; unique?: boolean; prefix?: string; yearly?: boolean }>;
 };
 
 const COMMON = [
@@ -117,6 +118,25 @@ export function checkApp(root: string, appSlug: string): number {
         return "common field in contract — it is added for you";
       return undefined;
     });
+
+    const contractText = existsSync(contract) ? readFileSync(contract, "utf8") : "";
+    const migrationText = existsSync(join(apiDir, `${m}.migration.ts`))
+      ? readFileSync(join(apiDir, `${m}.migration.ts`), "utf8")
+      : "";
+    const moduleText = existsSync(join(apiDir, `${m}.module.ts`))
+      ? readFileSync(join(apiDir, `${m}.module.ts`), "utf8")
+      : "";
+    for (const field of module.fields ?? []) {
+      if (field.optional && !new RegExp(`\\b${field.name}:\\s*field\\.optional\\(`, "u").test(contractText))
+        add(contract, 0, `optional field ${field.name} must use field.optional(...)`);
+      if (field.unique && !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(migrationText))
+        add(join(apiDir, `${m}.migration.ts`), 0, `unique field ${field.name} must use a unique column helper`);
+      if (field.type === "code") {
+        if (!contractText.includes(`${field.name}: field.code()`)) add(contract, 0, `generated code field ${field.name} must use field.code()`);
+        if (!migrationText.includes(`column.code("${field.name}"`)) add(join(apiDir, `${m}.migration.ts`), 0, `generated code field ${field.name} must use column.code()`);
+        if (!moduleText.includes(`autoCode("${field.name}"`)) add(join(apiDir, `${m}.module.ts`), 0, `generated code field ${field.name} must use autoCode()`);
+      }
+    }
 
     // 4. Migrations: createTable / extendTable with column.* only; never the common columns; always a down step.
     for (const path of [join(apiDir, `${m}.migration.ts`), ...later]) {
