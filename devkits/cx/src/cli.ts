@@ -24,6 +24,8 @@ function parseOptions(args: string[]) {
     routes?: boolean;
     repository?: boolean;
     lineOf?: string;
+    tabs?: string;
+    columns?: 1 | 2;
   } = {
     dryRun: false,
     force: false,
@@ -39,16 +41,23 @@ function parseOptions(args: string[]) {
       if (!Number.isInteger(value)) fail("--port requires an integer.");
       options.port = value;
     } else if (arg.startsWith("--port=")) options.port = Number(arg.slice(7));
-    else if (arg === "--logo") options.logo = args[++index];
+    else if (arg === "--tabs") {
+      if (!args[index + 1] || args[index + 1].startsWith("--")) fail("--tabs requires a layout.");
+      options.tabs = args[++index];
+    } else if (arg === "--columns") {
+      const columns = args[++index];
+      if (columns !== "1" && columns !== "2") fail("--columns must be 1 or 2.");
+      options.columns = columns === "1" ? 1 : 2;
+    } else if (arg === "--logo") options.logo = args[++index];
     else if (arg === "--prefix") options.prefix = args[++index] ?? "";
     else if (arg.startsWith("--prefix=")) options.prefix = arg.slice(9);
     else if (arg === "--table") options.table = args[++index];
     else if (arg === "--desk") options.desk = args[++index];
     else if (arg === "--line-of") {
-      if (!args[index + 1] || args[index + 1].startsWith("--")) fail("--line-of requires a parent module.");
+      if (!args[index + 1] || args[index + 1].startsWith("--"))
+        fail("--line-of requires a parent module.");
       options.lineOf = slug(args[++index]);
-    }
-    else if (arg === "--routes") options.routes = true;
+    } else if (arg === "--routes") options.routes = true;
     else if (arg === "--repository") options.repository = true;
     else if (arg === "--fields") index += 1;
     else if (arg.startsWith("--logo=")) options.logo = arg.slice(7);

@@ -160,6 +160,13 @@ export function checkApp(root: string, appSlug: string): number {
       });
   }
   for (const path of webFiles) {
+    const source = readFileSync(path, "utf8");
+    if (
+      /<(Tabs|NavTabs|AnimatedTabs|FormAnimatedTabs)\b[^>]*>(?:(?!<\/\1\s*>)[\s\S])*?<UpsertForm\b/u.test(
+        source,
+      )
+    )
+      add(path, 0, "use UpsertForm tabs instead of wrapping the form in tabs");
     scan(path, (line) => {
       if (/<(?:UpsertFormLines|UpsertFormTicks)\b/u.test(line))
         return "use the configured UpsertForm lines or ticks field";

@@ -29,6 +29,7 @@ export type Field = {
 };
 
 export type DeskKey = "user" | "admin" | "sa";
+export type FormTab = { id: string; label: string; fields: string[] };
 
 export type EntityConfig = {
   slug: string;
@@ -37,6 +38,8 @@ export type EntityConfig = {
   fields: Field[];
   kind?: "page" | "module";
   lineOf?: string;
+  formTabs?: FormTab[];
+  formColumns?: 1 | 2;
   /** Existing table to use instead of <app>_<module> (e.g. cx_users). No migration is made for it. */
   table?: string;
   /** Which desk menu shows it (default user). Who may use it is set by permissions (<module>.view …). */

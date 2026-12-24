@@ -21,3 +21,7 @@ pnpm cx check <app>
 ```
 
 Line modules appear under their parent and have no separate menu, routes or permissions.
+
+Add `--tabs "Request:client,received_on;Buyer:buyer_name;Samples:samples" --columns 2`
+to a module command to group its form fields. Unassigned fields appear in General.
+Use the form's tabs option instead of wrapping UpsertForm in a tab component.

@@ -116,6 +116,22 @@ test("check accepts nested lines and standalone tick references", () => {
     f.cleanup();
   }
 });
+
+test("check rejects tabs wrapping a form and permits sibling tabs", () => {
+  const f = fixture();
+  try {
+    const path = "web/src/modules/request/form.page.tsx";
+    f.put(path, "<Tabs><UpsertForm /></Tabs>");
+    assert.match(f.check().logs, /use UpsertForm tabs instead/u);
+    f.put(
+      path,
+      "<><Tabs>Other</Tabs><UpsertForm tabs={sections} />{name: 'samples', type: 'lines', fields: [{name: 'tests', type: 'ticks'}]}</>",
+    );
+    assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
+});
 test("check rejects missing references and independent line module access", () => {
   const f = fixture();
   try {

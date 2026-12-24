@@ -129,6 +129,7 @@ export function {{COMPONENT_NAME}}FormPage() {
       <UpsertForm
         id="{{ENTITY_SLUG}}-form"
         fields={fields}
+{{FORM_LAYOUT}}
         values={values}
         errors={errors}
         error={error || undefined}

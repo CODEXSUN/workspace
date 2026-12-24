@@ -21,6 +21,10 @@ Use `yesno` or `bool` for a switch, `ticks(module)` for selected codes from anot
 child with `--line-of <parent>`. See the [request and samples example](../README.md#parent-forms).
 Run `pnpm cx check <app>` after generating the full tree.
 
+Use `--tabs "Request:client,received_on;Samples:samples" --columns 2` on
+`cx make module` to generate form sections. Fields outside tabs appear in General.
+Use UpsertForm's tabs option. Do not wrap it in Tabs, NavTabs or AnimatedTabs.
+
 Flags: `--dry-run` (preview), `--force` (refresh template files). Kept on re-run: logos, `web/src/data/quotes.json`, `web/src/generated/routes.tsx`.
 Templates: `templates/app/` (the app) and `templates/page/` (list + form). After a template change, `make app <app> --force` replaces only files still exactly as cx wrote them (tracked in `apps/<app>/.cx/generated.json`); files edited in the app are kept and listed.
 Ports are checked: 1024–65535, not browser-blocked, not reserved (3400, 5000, 5020, 5040, 5500, …), not used by another app (or its port+1).
