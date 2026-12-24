@@ -12,7 +12,21 @@ export async function applyReferenceData(db: Database, sets: ReferenceDataSet[])
       .select("name")
       .where("name", "=", ledgerName)
       .executeTakeFirst();
-    if (exists) continue;
+    if (exists) {
+      // A module rollback drops the table and its migration row but not this ledger row, so after migrating again
+      // the table is empty while the ledger says "applied". Apply again only when none of the set's rows are there.
+      const keys = set.rows.map((row) => row[set.key]).filter((value) => value !== undefined && value !== null);
+      const present = keys.length
+        ? await db
+            .selectFrom(physicalTable(set.table))
+            .select(set.key)
+            .where(set.key, "in", keys as never[])
+            .limit(1)
+            .executeTakeFirst()
+        : true;
+      if (present) continue;
+      await db.deleteFrom("cx_migrations").where("name", "=", ledgerName).execute();
+    }
     for (const source of set.rows) {
       const { managed, ...row } = source;
       const keyValue = row[set.key];
