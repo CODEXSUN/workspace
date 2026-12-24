@@ -1,8 +1,8 @@
-import { type Database, physicalTable, type ReferenceDataSet, uid } from "@codexsun/framework";
+import { type MigrationDb, physicalTable, type ReferenceDataSet, uid } from "@codexsun/framework";
 
 /** Idempotently applies versioned reference rows; existing user-edited rows are left unchanged. */
 export async function applyReferenceData(
-  db: Database,
+  db: MigrationDb,
   sets: ReferenceDataSet[],
 ): Promise<string[]> {
   const applied: string[] = [];
@@ -16,7 +16,7 @@ export async function applyReferenceData(
     )
       throw new Error(`Invalid reference data lines: ${set.name}`);
     const ledgerName = `reference_${set.name}_${set.version}`;
-    const changed = await db.transaction().execute(async (trx) => {
+    const apply = async (trx: MigrationDb) => {
       const exists = await trx
         .selectFrom("cx_migrations")
         .select("name")
@@ -78,7 +78,8 @@ export async function applyReferenceData(
       }
       await trx.insertInto("cx_migrations").values({ name: ledgerName, batch: 0 }).execute();
       return true;
-    });
+    };
+    const changed = db.isTransaction ? await apply(db) : await db.transaction().execute(apply);
     if (changed) applied.push(ledgerName);
   }
   return applied;

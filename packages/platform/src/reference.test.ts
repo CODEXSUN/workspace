@@ -13,6 +13,7 @@ function referenceStore() {
       execute: async (work: (trx: unknown) => Promise<unknown>) => {
         const draft = structuredClone(tables);
         const trx = {
+          isTransaction: true,
           selectFrom: (table: string) => {
             let predicate = (_row: Row) => true;
             const query = {
@@ -112,6 +113,18 @@ test("a failing reference line rolls back parents, lines and ledger", async () =
       },
     ]),
     /Invalid step/,
+  );
+  assert.deepEqual(store.tables(), { cx_migrations: [], methods: [], steps: [] });
+});
+
+test("reference loading joins an existing transaction", async () => {
+  const store = referenceStore();
+  await assert.rejects(
+    store.db.transaction().execute(async (trx) => {
+      assert.deepEqual(await applyReferenceData(trx, [set]), ["reference_methods_1"]);
+      throw new Error("Outer rollback");
+    }),
+    /Outer rollback/,
   );
   assert.deepEqual(store.tables(), { cx_migrations: [], methods: [], steps: [] });
 });
