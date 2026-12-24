@@ -42,6 +42,27 @@ test("optional fields accept missing, blank and null values as null", () => {
   assert.equal(field.optional(field.date()).safeParse("2027-02-30").success, false);
 });
 
+test("numbers require a value and accept numeric text without coercing blanks or booleans", () => {
+  const number = field.number();
+  for (const value of ["", "  ", null, undefined]) {
+    const result = number.safeParse(value);
+    assert.equal(result.success, false);
+    if (!result.success) assert.equal(result.error.issues[0]?.message, "Required");
+    assert.equal(field.optional(number).parse(value), null);
+  }
+  assert.equal(number.parse("12.5"), 12.5);
+  assert.equal(number.parse(0), 0);
+  assert.equal(number.parse("0"), 0);
+  assert.equal(number.parse("-10"), -10);
+  assert.equal(number.safeParse("abc").success, false);
+  assert.equal(number.safeParse(true).success, false);
+  for (const value of ["", "  ", null, undefined]) {
+    const named = field.number("Share % is required").safeParse(value);
+    assert.equal(named.success, false);
+    if (!named.success) assert.equal(named.error.issues[0]?.message, "Share % is required");
+  }
+});
+
 test("lines validate child rows and optional minimum counts", () => {
   const line = defineSchema({ sample_type: field.text("Sample type") });
   const lines = field.lines(line);

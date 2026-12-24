@@ -13,8 +13,16 @@ export const field = {
   email: () => z.email("Enter a valid email").max(190),
   /** Phone number, required. */
   phone: (label = "Phone") => z.string().trim().min(1, `${label} is required`).max(32),
-  /** Number (money, quantity); text from a form is turned into a number. */
-  number: () => z.coerce.number(),
+  /** Number (money, quantity); numeric form text is accepted and blanks are required. */
+  number: (required = "Required") =>
+    z
+      .union([z.number(), z.string().trim().min(1, required).transform(Number)], {
+        error: (issue) =>
+          issue.input == null || (typeof issue.input === "string" && issue.input.trim() === "")
+            ? required
+            : "Enter a number",
+      })
+      .pipe(z.number({ error: "Enter a number" })),
   /** A real calendar date as YYYY-MM-DD. */
   date: () =>
     z
@@ -37,7 +45,10 @@ export const field = {
       .refine((value) => value === "" || value.length >= 8, "Use at least 8 characters")
       .default(""),
   /** Yes/no. MariaDB may return booleans as 0 or 1. */
-  boolean: () => z.union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)]).default(false),
+  boolean: () =>
+    z
+      .union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)])
+      .default(false),
   /** An ordered set of child rows. Existing rows carry their uuid; new rows omit it. */
   lines: <T extends z.ZodObject>(schema: T, options: { min?: number } = {}) => {
     const lineSchema = schema.extend({ uuid: z.string().length(8).optional() });
@@ -51,7 +62,8 @@ export const field = {
   /** Accept an omitted, blank or null value and store it as SQL NULL. */
   optional: <T extends z.ZodType>(schema: T) =>
     z.preprocess(
-      (value) => (value === undefined || value === "" ? null : value),
+      (value) =>
+        value == null || (typeof value === "string" && value.trim() === "") ? null : value,
       schema.nullable(),
     ),
   /** Filled by the framework's atomic sequence counter; clients may omit it on create. */
