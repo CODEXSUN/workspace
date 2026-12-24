@@ -1,4 +1,4 @@
-import type { Database, ReferenceDataSet } from "@codexsun/framework";
+import { physicalTable, type Database, type ReferenceDataSet, uid } from "@codexsun/framework";
 
 /** Idempotently applies versioned reference rows; existing user-edited rows are left unchanged. */
 export async function applyReferenceData(db: Database, sets: ReferenceDataSet[]): Promise<string[]> {
@@ -19,9 +19,9 @@ export async function applyReferenceData(db: Database, sets: ReferenceDataSet[])
       if (keyValue === undefined || keyValue === null)
         throw new Error(`Reference row missing stable key ${set.key}: ${set.name}`);
       const update = managed
-        ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== set.key))
+        ? Object.fromEntries(Object.entries(row).filter(([key]) => key !== set.key && key !== "uuid"))
         : {};
-      let insert = db.insertInto(set.table).values(row);
+      let insert = db.insertInto(physicalTable(set.table)).values({ uuid: uid(), ...row });
       if (managed && Object.keys(update).length) insert = insert.onDuplicateKeyUpdate(update);
       else insert = insert.ignore();
       await insert.execute();
