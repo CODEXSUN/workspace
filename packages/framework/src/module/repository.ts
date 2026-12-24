@@ -32,9 +32,15 @@ function decodeCursor(cursor: string): number {
 const isDuplicate = (error: unknown) => (error as { code?: string }).code === "ER_DUP_ENTRY";
 const isUuidClash = (error: unknown) =>
   isDuplicate(error) && String((error as Error).message).includes("uuid");
+const duplicateColumn = (error: unknown) =>
+  String((error as Error).message).match(
+    /for key ['`"](?:[^.'`"]+\.)?uq_([a-z0-9_]+)['`"]$/iu,
+  )?.[1];
+const labelForColumn = (key: string | undefined) =>
+  key?.replaceAll("_", " ").replace(/\b\w/gu, (letter) => letter.toUpperCase());
 const duplicateLabel = (error: unknown) => {
-  const key = String((error as Error).message).match(/for key ['`"](?:[^.'`"]+\.)?uq_([a-z0-9_]+)['`"]$/iu)?.[1];
-  return key?.replaceAll("_", " ").replace(/\b\w/gu, (letter) => letter.toUpperCase());
+  const key = duplicateColumn(error);
+  return labelForColumn(key);
 };
 
 /**
@@ -184,7 +190,13 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
         if (isUuidClash(error)) continue; // very rare: make a new code and try again
         if (isDuplicate(error)) {
           const label = duplicateLabel(error);
-          throw new HttpError(409, "conflict", label ? `This ${label} is already used.` : "A record with the same value already exists.");
+          throw new HttpError(
+            409,
+            "conflict",
+            label
+              ? `This ${label} is already used.`
+              : "A record with the same value already exists.",
+          );
         }
         throw error;
       }
@@ -204,7 +216,11 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     } catch (error) {
       if (isDuplicate(error)) {
         const label = duplicateLabel(error);
-        throw new HttpError(409, "conflict", label ? `This ${label} is already used.` : "A record with the same value already exists.");
+        throw new HttpError(
+          409,
+          "conflict",
+          label ? `This ${label} is already used.` : "A record with the same value already exists.",
+        );
       }
       throw error;
     }
@@ -223,16 +239,30 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
   /** Un-deletes the row and writes `values` (an older version) back. */
   async restore(uuid: string, values: Row, actor: Actor): Promise<T | undefined> {
-    await this.db
-      .updateTable(this.table)
-      .set({
-        ...values,
-        deleted_at: null,
-        updated_by: actor.uuid || null,
-        updated_at: sql`CURRENT_TIMESTAMP`,
-      })
-      .where("uuid", "=", uuid)
-      .execute();
+    try {
+      await this.db
+        .updateTable(this.table)
+        .set({
+          ...values,
+          deleted_at: null,
+          updated_by: actor.uuid || null,
+          updated_at: sql`CURRENT_TIMESTAMP`,
+        })
+        .where("uuid", "=", uuid)
+        .execute();
+    } catch (error) {
+      if (!isDuplicate(error)) throw error;
+      const column = duplicateColumn(error);
+      const current = await this.db
+        .selectFrom(this.table)
+        .selectAll()
+        .where("uuid", "=", uuid)
+        .executeTakeFirst();
+      const label = labelForColumn(column) ?? "Value";
+      const value = column ? (values[column] ?? current?.[column]) : undefined;
+      const detail = value === undefined || value === null ? label : `${label} ${String(value)}`;
+      throw new HttpError(409, "conflict", `${detail} is already used by another record.`);
+    }
     return this.find(uuid);
   }
 }
