@@ -82,7 +82,10 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
       if (id === undefined) throw this.notFound();
       const before = await this.attachLines(locked, id, db);
       delete before.deleted_at;
-      if (!expectedVersion || this.addVersion(before).version !== expectedVersion)
+      // Lines are replaced as a whole, so changing them needs the version that was opened.
+      // A change of other fields only (status, suspend) needs no version; one that is sent is still checked.
+      const sendsLines = (this.deps.lines ?? []).some((line) => sent.has(line.field));
+      if (isVersionConflict(sendsLines, expectedVersion, String(this.addVersion(before).version)))
         throw new HttpError(409, "conflict", `This ${this.deps.label.toLowerCase()} changed since you opened it. Reload before saving.`);
       const record = (await repo.update(uuid, values, actor)) as T;
       for (const line of this.deps.lines ?? []) {
@@ -165,4 +168,10 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.deps.activity.history(this.deps.db, this.deps.repo.name, uuid);
   }
 
+}
+
+/** Parent with lines: lines need the opened version; other fields need none, but a sent version is still checked. */
+export function isVersionConflict(sendsLines: boolean, expected: string, current: string): boolean {
+  if (!expected) return sendsLines;
+  return expected !== current;
 }
