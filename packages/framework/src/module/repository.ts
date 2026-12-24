@@ -10,11 +10,18 @@ type Row = Record<string, unknown>;
 /** Columns that never leave the server: internal id, soft-delete marker, password hashes. */
 const HIDDEN = new Set(["id", "parent_id", "deleted_at", "password_hash"]);
 
+/**
+ * Columns MariaDB fills itself for unique fields: `code_unique_digest`, and `code_live` next to `code`.
+ * They never leave the server and can never be written (error 1906).
+ */
+const isGenerated = (key: string, row: Row) =>
+  key.endsWith("_unique_digest") || (key.endsWith("_live") && key.slice(0, -"_live".length) in row);
+
 /** A database row → the record the API returns. */
 function toRecord<T>(row: Row): T {
   const record: Row = {};
   for (const [key, value] of Object.entries(row)) {
-    if (HIDDEN.has(key) || key.endsWith("_unique_digest")) continue;
+    if (HIDDEN.has(key) || isGenerated(key, row)) continue;
     record[key] = key === "is_active" ? Boolean(value) : value;
   }
   return record as T;
@@ -251,11 +258,15 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
   /** Un-deletes the row and writes `values` (an older version) back. */
   async restore(uuid: string, values: Row, actor: Actor): Promise<T | undefined> {
+    // Older history lines still hold the generated columns.
+    const writable = Object.fromEntries(
+      Object.entries(values).filter(([key]) => !isGenerated(key, values)),
+    );
     try {
       await this.db
         .updateTable(this.table)
         .set({
-          ...this.stored(values),
+          ...this.stored(writable),
           deleted_at: null,
           updated_by: actor.uuid || null,
           updated_at: sql`CURRENT_TIMESTAMP`,

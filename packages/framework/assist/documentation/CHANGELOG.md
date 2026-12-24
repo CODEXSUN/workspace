@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: rolling back to an older version failed (MariaDB 1906) on modules with a unique field, because the generated `<field>_live` column was written back. Generated columns are now never written and never sent to the browser or into new history lines.
 - Added nested line modules, ordered parent links, atomic parent saves, parent history snapshots and content-version checks.
 
 ## 1.0.1

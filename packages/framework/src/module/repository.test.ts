@@ -37,3 +37,42 @@ test("restore reports the conflicting unique value as a 409", async () => {
     },
   );
 });
+
+test("generated unique columns are never written back or returned", async () => {
+  let written: Record<string, unknown> = {};
+  const row = {
+    id: 1,
+    uuid: "row-1",
+    code: "C-1",
+    code_live: "C-1",
+    go_live: "2027-01-01",
+    is_active: 1,
+    deleted_at: null,
+  };
+  const db = {
+    updateTable: () => ({
+      set: (values: Record<string, unknown>) => {
+        written = values;
+        return { where: () => ({ execute: async () => [] }) };
+      },
+    }),
+    selectFrom: () => ({
+      selectAll: () => ({
+        where: () => ({ where: () => ({ executeTakeFirst: async () => row }) }),
+      }),
+    }),
+  } as unknown as MigrationDb;
+  const repository = new Repository<BaseRecord>(db, "clients");
+
+  const restored = (await repository.restore(
+    "row-1",
+    { code: "C-1", code_live: "C-1", code_unique_digest: "x", go_live: "2027-01-01" },
+    { uuid: "admin", name: "Admin", role: "admin" },
+  )) as unknown as Record<string, unknown>;
+
+  assert.equal(written.code, "C-1");
+  assert.equal(written.go_live, "2027-01-01", "a normal field that ends in _live stays");
+  assert.ok(!("code_live" in written) && !("code_unique_digest" in written));
+  assert.equal(restored.code, "C-1");
+  assert.ok(!("code_live" in restored));
+});
