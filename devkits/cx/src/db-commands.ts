@@ -12,6 +12,7 @@ const COMMANDS: Record<string, string> = {
   "migrate:rollback": "rollback",
   "migrate:fresh": "fresh",
   "db:prefix": "prefix",
+  "db:reference": "reference",
 };
 
 export const isDbCommand = (name: string | undefined) => Boolean(name && name in COMMANDS);

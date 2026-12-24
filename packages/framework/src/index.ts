@@ -51,6 +51,7 @@ export {
   type ModuleDefinition,
   type ModuleOptions,
   type ModuleRoutes,
+  type ReferenceDataSet,
 } from "./module/define-module.ts";
 export { Repository } from "./module/repository.ts";
 export { Service, type ServiceDeps } from "./module/service.ts";

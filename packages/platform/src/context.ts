@@ -5,23 +5,34 @@ import {
   HttpError,
   type IModuleContext,
   type ModuleDefinition,
+  uid,
 } from "@codexsun/framework";
 import { z } from "zod";
 import { activityLog, recentActivity } from "./activity/log.ts";
 import { currentUser } from "./auth/routes.ts";
 import { permissionsOf, syncPermissions } from "./rbac/rbac.ts";
+import { applyReferenceData } from "./reference.ts";
 
 /** The context every module registers with: database, history, permission checks. */
 export function createModuleContext(
   db: Database,
-): IModuleContext & { permissionKeys: Set<string> } {
+): IModuleContext & { permissionKeys: Set<string>; roleDefaults: Map<string, Set<string>> } {
   const permissionKeys = new Set<string>(PLATFORM_PERMISSIONS);
+  const roleDefaults = new Map<string, Set<string>>();
   return {
     db,
     activity: activityLog,
     permissionKeys,
+    roleDefaults,
     addPermissions: (keys) => {
       for (const key of keys) permissionKeys.add(key);
+    },
+    addRoleDefaults: (defaults) => {
+      for (const [role, keys] of Object.entries(defaults)) {
+        const current = roleDefaults.get(role) ?? new Set<string>();
+        for (const key of keys) current.add(key);
+        roleDefaults.set(role, current);
+      }
     },
     // 401 when signed out, 403 without the permission; otherwise request.actor = who is calling.
     can: (permission) => async (request) => {
@@ -64,6 +75,63 @@ export async function registerModules(
     },
   );
 
-  await syncPermissions(db, [...ctx.permissionKeys]);
+  app.get(
+    "/api/roles",
+    { preHandler: ctx.can("roles.manage"), schema: { tags: ["roles"], summary: "List roles and rights" } },
+    async () => {
+      const roles = await db.selectFrom("cx_roles").select(["key", "name"]).orderBy("key").execute();
+      const permissions = await db.selectFrom("cx_permissions").select("key").orderBy("key").execute();
+      const grants = await db
+        .selectFrom("cx_role_permissions")
+        .select(["role_key", "permission_key", "is_allowed"])
+        .execute();
+      return roles.map((role) => ({
+        key: role.key,
+        name: role.name,
+        rights: permissions.map((right) => ({
+          key: right.key,
+          allowed: grants.some(
+            (grant) => grant.role_key === role.key && grant.permission_key === right.key && grant.is_allowed,
+          ),
+        })),
+      }));
+    },
+  );
+  app.put(
+    "/api/roles/:role/rights/:right",
+    {
+      preHandler: ctx.can("roles.manage"),
+      schema: { tags: ["roles"], summary: "Grant or revoke one role right" },
+    },
+    async (request) => {
+      const params = z.object({ role: z.string().min(1).max(32), right: z.string().min(1).max(120) }).parse(request.params);
+      const body = z.object({ allowed: z.boolean() }).parse(request.body);
+      const role = await db.selectFrom("cx_roles").select("key").where("key", "=", params.role).executeTakeFirst();
+      const right = await db.selectFrom("cx_permissions").select("key").where("key", "=", params.right).executeTakeFirst();
+      if (!role || !right) throw new HttpError(404, "not-found", "Role or right was not found.");
+      await db
+        .insertInto("cx_role_permissions")
+        .values({ role_key: params.role, permission_key: params.right, is_allowed: body.allowed })
+        .onDuplicateKeyUpdate({ is_allowed: body.allowed })
+        .execute();
+      const actor = request.actor;
+      await activityLog.record(db, {
+        table: "cx_role_permissions",
+        record_uuid: uid(),
+        action: "update",
+        before: null,
+        after: { role_key: params.role, permission_key: params.right, is_allowed: body.allowed },
+        actor: actor ?? { uuid: "", name: "Unknown", role: "admin", ip: request.ip },
+      });
+      return { role: params.role, right: params.right, allowed: body.allowed };
+    },
+  );
+
+  await syncPermissions(
+    db,
+    [...ctx.permissionKeys],
+    Object.fromEntries([...ctx.roleDefaults].map(([role, keys]) => [role, [...keys]])),
+  );
+  await applyReferenceData(db, modules.flatMap((module) => module.referenceData));
   return ctx;
 }

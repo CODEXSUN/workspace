@@ -15,6 +15,14 @@ import { Service, type ServiceDeps } from "./service.ts";
 
 export type Desk = "user" | "admin" | "sa";
 
+export type ReferenceDataSet = {
+  name: string;
+  version: string;
+  table: string;
+  key: string;
+  rows: Array<Record<string, unknown> & { managed?: boolean }>;
+};
+
 /** What a module's own extra routes get (see ModuleOptions.routes). */
 export type ModuleRoutes<T extends BaseRecord> = {
   app: FastifyInstance;
@@ -45,6 +53,10 @@ export type ModuleOptions<T extends BaseRecord> = {
   label: string;
   /** Desk whose menu shows it (default "user"). */
   desk?: Desk;
+  /** Initial grants per role. Omitted means platform defaults; "*" grants every module right. */
+  defaults?: Record<string, "*" | string[]>;
+  /** Versioned production reference rows, upserted by their stable key during platform registration. */
+  referenceData?: ReferenceDataSet[];
   /** The module's schema from shared/<module>.contract.ts. */
   schema: z.ZodObject;
   /** Columns the list search looks in. */
@@ -73,6 +85,8 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
 > & {
   /** <name>.view … <name>.export */
   permissions: string[];
+  defaults: Record<string, "*" | string[]>;
+  referenceData: ReferenceDataSet[];
   /** Adds the 7 routes (each behind its permission) and the permissions to the catalogue. */
   register(app: FastifyInstance, ctx: IModuleContext): void;
   /** A service on any database (used by register and by seeds). */
@@ -108,9 +122,19 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     label: options.label,
     desk,
     permissions: modulePermissions(options.name),
+    defaults: options.defaults ?? {},
+    referenceData: options.referenceData ?? [],
 
     register(app, ctx) {
       ctx.addPermissions(modulePermissions(options.name));
+      const moduleRights = modulePermissions(options.name);
+      for (const [role, actions] of Object.entries(options.defaults ?? {})) {
+        ctx.addRoleDefaults({
+          [role]: actions === "*"
+            ? moduleRights
+            : actions.map((action) => action.includes(".") ? action : `${options.name}.${action}`),
+        });
+      }
       const path = `/api/${options.name}`;
       const service = createService(ctx.db, ctx.activity);
       registerCrudRoutes(app, {

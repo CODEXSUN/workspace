@@ -13,6 +13,7 @@ export { type AuthUserView, currentUser, SESSION_COOKIE } from "./auth/routes.ts
 export { seedDeskUsers } from "./auth/seed.ts";
 export { createModuleContext } from "./context.ts";
 export { permissionsOf, syncPermissions } from "./rbac/rbac.ts";
+export { applyReferenceData } from "./reference.ts";
 
 /** All platform migrations (users, sessions, roles, permissions, activity), run before the app's own. */
 export const platformMigrations = { ...authMigrations, ...rbacMigrations, ...activityMigrations };

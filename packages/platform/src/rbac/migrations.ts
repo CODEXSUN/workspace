@@ -54,4 +54,15 @@ export const rbacMigrations: Record<string, Migration> = {
     },
     down: (db) => dropTable(db, "cx_role_permissions"),
   },
+  "013_cx_role_permission_state": {
+    up: async (db) => {
+      await db.schema
+        .alterTable("cx_role_permissions")
+        .addColumn("is_allowed", "boolean", (column) => column.notNull().defaultTo(true))
+        .execute();
+    },
+    down: async (db) => {
+      await db.schema.alterTable("cx_role_permissions").dropColumn("is_allowed").execute();
+    },
+  },
 };

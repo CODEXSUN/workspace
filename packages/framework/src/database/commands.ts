@@ -24,12 +24,14 @@ export type DatabaseCommandOptions = {
   root: URL;
   /** Everything the server runs: platform + app migrations (+ seeds outside production). */
   migrations: Record<string, Migration>;
+  reference?: (db: Database) => Promise<string[]>;
 };
 
 /** `node api/src/db.ts <command>`: the app's database tools (Laravel style). Exit code 1 on any failure. */
 export async function runDatabaseCommand({
   root,
   migrations,
+  reference,
 }: DatabaseCommandOptions): Promise<void> {
   const [command = "help", ...rest] = process.argv.slice(2);
   const force = rest.includes("--force");
@@ -37,7 +39,7 @@ export async function runDatabaseCommand({
   setTablePrefix(env.DB_PREFIX);
   if (
     command === "help" ||
-    !["migrate", "status", "rollback", "fresh", "prefix"].includes(command)
+    !["migrate", "status", "rollback", "fresh", "prefix", "reference"].includes(command)
   ) {
     console.log(USAGE);
     return;
@@ -72,6 +74,8 @@ export async function runDatabaseCommand({
     }
     if (command === "fresh") report("ran (fresh)", await freshDatabase(db, migrations));
     if (command === "prefix") await changePrefix(db, root, env.DB_PREFIX, rest[0]);
+    if (command === "reference")
+      report("applied reference data", await (reference?.(db) ?? Promise.resolve([])));
   } catch (error) {
     console.error(`  x ${(error as Error).message}`);
     process.exitCode = 1;
