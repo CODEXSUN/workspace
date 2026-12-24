@@ -35,8 +35,8 @@ export const field = {
   /** Long text, optional. */
   longText: (max = 5000) => z.string().max(max).default(""),
   /** One of a fixed list (keep the list as a const in the contract and reuse it). */
-  select: <const Options extends readonly [string, ...string[]]>(options: Options) =>
-    z.enum(options),
+  select: <const Options extends readonly [string, ...string[]]>(options: Options, message?: string) =>
+    z.enum(options, message === undefined ? undefined : { error: message }),
   /** Password: at least 8 characters; blank on edit keeps the old one. Never returned by the API. */
   password: () =>
     z

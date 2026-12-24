@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { allowed } from "./auth.ts";
 import { field, toOptions } from "./fields.ts";
 import { modulePermissions } from "./permissions.ts";
@@ -29,6 +30,27 @@ test("field rules check like the standard says", () => {
 test("defineSchema adds is_active (default true)", () => {
   const schema = defineSchema({ code: field.text("Code") });
   assert.deepEqual(schema.parse({ code: "A1" }), { code: "A1", is_active: true });
+});
+
+test("select supports a field message and preserves exact option types", () => {
+  const options = ["open", "done"] as const;
+  const select = field.select(options, "Choose a status");
+  const plain = field.select(options);
+  const valid: ReturnType<typeof select.parse> = "open";
+  // @ts-expect-error Values outside the options must remain invalid.
+  const invalid: ReturnType<typeof select.parse> = "other";
+  assert.equal(select.parse(valid), "open");
+  assert.equal(plain.parse("done"), "done");
+  for (const value of ["", undefined, "other"]) {
+    const named = select.safeParse(value);
+    const defaulted = plain.safeParse(value);
+    assert.equal(named.success, false);
+    assert.equal(defaulted.success, false);
+    if (!named.success) assert.equal(named.error.issues[0]?.message, "Choose a status");
+    if (!defaulted.success)
+      assert.deepEqual(defaulted.error.issues, z.enum(options).safeParse(value).error?.issues);
+  }
+  assert.equal(select.safeParse(invalid).success, false);
 });
 
 test("optional fields accept missing, blank and null values as null", () => {
