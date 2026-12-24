@@ -88,7 +88,7 @@ export interface IModuleContext {
   /** Adds permissions to the catalogue (admins get them; users only when granted). */
   addPermissions(keys: string[]): void;
   /** Records first-run role grants for module permissions. */
-  addRoleDefaults(defaults: Record<string, string[]>): void;
+  addRoleDefaults(defaults: Record<string, string[]>, scope?: string[]): void;
 }
 
 declare module "fastify" {

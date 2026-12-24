@@ -16,19 +16,26 @@ import { applyReferenceData } from "./reference.ts";
 /** The context every module registers with: database, history, permission checks. */
 export function createModuleContext(
   db: Database,
-): IModuleContext & { permissionKeys: Set<string>; roleDefaults: Map<string, Set<string>> } {
+): IModuleContext & {
+  permissionKeys: Set<string>;
+  roleDefaults: Map<string, Set<string>>;
+  scopedDefaults: Array<{ role: string; scope: string[]; grants: string[] }>;
+} {
   const permissionKeys = new Set<string>(PLATFORM_PERMISSIONS);
   const roleDefaults = new Map<string, Set<string>>();
+  const scopedDefaults: Array<{ role: string; scope: string[]; grants: string[] }> = [];
   return {
     db,
     activity: activityLog,
     permissionKeys,
     roleDefaults,
+    scopedDefaults,
     addPermissions: (keys) => {
       for (const key of keys) permissionKeys.add(key);
     },
-    addRoleDefaults: (defaults) => {
+    addRoleDefaults: (defaults, scope = []) => {
       for (const [role, keys] of Object.entries(defaults)) {
+        if (role === "admin") scopedDefaults.push({ role, scope, grants: keys });
         const current = roleDefaults.get(role) ?? new Set<string>();
         for (const key of keys) current.add(key);
         roleDefaults.set(role, current);
@@ -131,6 +138,7 @@ export async function registerModules(
     db,
     [...ctx.permissionKeys],
     Object.fromEntries([...ctx.roleDefaults].map(([role, keys]) => [role, [...keys]])),
+    ctx.scopedDefaults,
   );
   await applyReferenceData(db, modules.flatMap((module) => module.referenceData));
   return ctx;

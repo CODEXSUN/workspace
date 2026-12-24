@@ -57,8 +57,9 @@ function GoToDesk() {
 function DeskRouter({ path }: { path: string }) {
   const { user } = useAuth();
   const home = deskPathForRole(user?.role);
-  const desk = desks[home] ?? userDesk;
-  const inDesk = path === desk.base || path.startsWith(`${desk.base}/`);
+  const requestedUserDesk = user?.role === "admin" && (path === "/app" || path.startsWith("/app/"));
+  const desk = requestedUserDesk ? userDesk : desks[home] ?? userDesk;
+  const inDesk = requestedUserDesk || path === desk.base || path.startsWith(`${desk.base}/`);
 
   useEffect(() => {
     if (!inDesk) navigate(home, true);
