@@ -12,6 +12,7 @@ type Values = Record<string, unknown>;
 
 /** Everything a service needs. defineModule() builds it; a module never does. */
 export type ServiceDeps<T extends BaseRecord> = {
+  moduleName?: string;
   db: Database;
   repo: Repository<T>;
   schema: z.ZodObject;

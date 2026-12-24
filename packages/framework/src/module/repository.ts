@@ -48,6 +48,7 @@ const duplicateLabel = (error: unknown) => {
  * Fills the common fields (uuid, created_by, updated_by, timestamps) itself; a module never sets them.
  */
 export class Repository<T extends BaseRecord> implements IRepository<T> {
+  jsonFields = new Set<string>();
   /** Plain name of the table ("orders"): used in history, never changes with the prefix. */
   readonly name: string;
   /** Real table name with the app prefix ("tl_orders"): use it in your own queries. */
@@ -64,7 +65,16 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
   /** A database row → the record the API returns (hides id, deleted_at, password hashes). Use it in your own queries. */
   protected toRecord(row: Row): T {
-    return toRecord<T>(row);
+    const parsed = { ...row };
+    for (const key of this.jsonFields) {
+      if (typeof parsed[key] === "string") parsed[key] = JSON.parse(String(parsed[key]));
+      if (parsed[key] == null) parsed[key] = [];
+    }
+    return toRecord<T>(parsed);
+  }
+
+  private stored(values: Row): Row {
+    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, this.jsonFields.has(key) && value != null ? JSON.stringify(value) : value]));
   }
 
   /** Live rows with the list filters (active, search) applied. Shared by list and scroll. */
@@ -88,7 +98,9 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       name: string,
       searchable: string[],
     ) => this;
-    return new Own(db, this.name, this.searchable);
+    const repo = new Own(db, this.name, this.searchable);
+    repo.jsonFields = this.jsonFields;
+    return repo;
   }
 
   async list(query: ListQuery = {}): Promise<ListResult<T>> {
@@ -110,7 +122,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       .execute();
 
     return {
-      items: items.map((row) => toRecord<T>(row)),
+      items: items.map((row) => this.toRecord(row)),
       total: Number(total),
       page,
       per_page: perPage,
@@ -134,7 +146,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     const page = found.slice(0, perPage);
     const last = page.at(-1) as Row | undefined;
     return {
-      items: page.map((row) => toRecord<T>(row)),
+      items: page.map((row) => this.toRecord(row)),
       per_page: perPage,
       next_cursor: found.length > perPage && last ? encodeCursor(Number(last.id)) : null,
     };
@@ -153,7 +165,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     if (!withDeleted) query = query.where("deleted_at", "is", null);
     const row = await query.forUpdate().executeTakeFirst();
     if (!row) return undefined;
-    return { ...toRecord<T>(row), deleted_at: (row.deleted_at as string | null) ?? null };
+    return { ...this.toRecord(row), deleted_at: (row.deleted_at as string | null) ?? null };
   }
 
   async find(uuid: string): Promise<T | undefined> {
@@ -163,7 +175,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       .where("uuid", "=", uuid)
       .where("deleted_at", "is", null)
       .executeTakeFirst();
-    return row ? toRecord<T>(row) : undefined;
+    return row ? this.toRecord(row) : undefined;
   }
 
   async findWithDeleted(uuid: string): Promise<(T & { deleted_at: string | null }) | undefined> {
@@ -183,7 +195,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       try {
         await this.db
           .insertInto(this.table)
-          .values({ ...values, uuid, created_by: author, updated_by: author })
+          .values({ ...this.stored(values), uuid, created_by: author, updated_by: author })
           .execute();
         return (await this.find(uuid)) as T;
       } catch (error) {
@@ -208,7 +220,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     try {
       const result = await this.db
         .updateTable(this.table)
-        .set({ ...values, updated_by: actor.uuid || null, updated_at: sql`CURRENT_TIMESTAMP` })
+        .set({ ...this.stored(values), updated_by: actor.uuid || null, updated_at: sql`CURRENT_TIMESTAMP` })
         .where("uuid", "=", uuid)
         .where("deleted_at", "is", null)
         .executeTakeFirst();
@@ -243,7 +255,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       await this.db
         .updateTable(this.table)
         .set({
-          ...values,
+          ...this.stored(values),
           deleted_at: null,
           updated_by: actor.uuid || null,
           updated_at: sql`CURRENT_TIMESTAMP`,

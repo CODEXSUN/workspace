@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+/** Private file rules. Permission lists grant access when any listed right is held. */
+export type PrivateFileOptions = {
+  maxBytes?: number;
+  open?: string | string[];
+  change?: string | string[];
+};
+export type PrivateFileRule = PrivateFileOptions & { kind: "image" | "images" | "file"; max: number };
+const fileId = z.string().uuid();
+const fileRule = (kind: PrivateFileRule["kind"], options: PrivateFileOptions, max = 1): PrivateFileRule => {
+  if (!Number.isSafeInteger(max) || max < 1 || (options.maxBytes !== undefined && (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1))) throw new Error("Invalid private file limit.");
+  return { ...options, kind, max };
+};
+
 /**
  * The field rules every module uses, defined once so all forms and APIs check the same way.
  * Each pairs with the matching `column` helper in the migration (same name, same limits).
@@ -7,6 +20,13 @@ import { z } from "zod";
  *   export const SampleSchema = defineSchema({ code: field.text("Code"), status: field.select(sampleStatusOptions) });
  */
 export const field = {
+  /** Optional private image, PDF or image, and ordered private images respectively. */
+  image: (options: PrivateFileOptions = {}) => fileId.nullable().default(null).meta({ privateFile: fileRule("image", options) }),
+  file: (options: PrivateFileOptions = {}) => fileId.nullable().default(null).meta({ privateFile: fileRule("file", options) }),
+  images: (options: PrivateFileOptions & { max?: number } = {}) => {
+    const rule = fileRule("images", options, options.max ?? 10);
+    return z.array(fileId).max(rule.max).default([]).meta({ privateFile: rule });
+  },
   /** Short text, required, up to 190 characters. */
   text: (label: string, max = 190) => z.string().trim().min(1, `${label} is required`).max(max),
   /** Email, required. */

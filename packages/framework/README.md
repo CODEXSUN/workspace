@@ -3,6 +3,8 @@
 Server base for every codexsun app: env, MariaDB (Kysely), migrations, one error format, Fastify with OpenAPI
 (`/openapi.json`, `/docs`), one-port web serving, and the module base (D034).
 
+See [Private files](private-files.md) for field definitions, access and backup.
+
 ```ts
 // api/src/server.ts — the whole server of an app
 await startServer({

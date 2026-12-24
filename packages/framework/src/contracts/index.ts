@@ -10,7 +10,7 @@ import type { FastifyRequest } from "fastify";
 import type { MigrationDb } from "../database/connection.ts";
 
 /** Who is doing something. Set on every request by the platform's permission check. */
-export type Actor = { uuid: string; name: string; role: string; ip?: string };
+export type Actor = { uuid: string; name: string; role: string; ip?: string; permissions?: string[] };
 
 /** The system itself (seeds, jobs). Its changes are recorded with by = null. */
 export const SYSTEM: Actor = { uuid: "", name: "system", role: "sa" };
@@ -35,7 +35,7 @@ export interface IRepository<T extends BaseRecord> {
 export interface IService<T extends BaseRecord> {
   list(query: ListQuery): Promise<ListResult<T>>;
   scroll(query: ListQuery): Promise<ScrollResult<T>>;
-  get(uuid: string): Promise<T>;
+  get(uuid: string, actor?: Actor): Promise<T>;
   create(input: unknown, actor: Actor): Promise<T>;
   update(uuid: string, input: unknown, actor: Actor): Promise<T>;
   delete(uuid: string, actor: Actor): Promise<void>;

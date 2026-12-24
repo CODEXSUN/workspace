@@ -7,6 +7,8 @@ import { seedDeskUsers } from "./auth/seed.ts";
 import { registerModules } from "./context.ts";
 import { rbacMigrations } from "./rbac/migrations.ts";
 import { sequenceMigrations } from "./sequences/migrations.ts";
+import { fileMigrations } from "./files/migrations.ts";
+import { cleanPrivateFiles, registerFileMultipart } from "@codexsun/framework";
 
 export { activityLog, recentActivity } from "./activity/log.ts";
 export { requireUser } from "./auth/guard.ts";
@@ -17,7 +19,7 @@ export { permissionsOf, syncPermissions } from "./rbac/rbac.ts";
 export { applyReferenceData } from "./reference.ts";
 
 /** All platform migrations (users, sessions, roles, permissions, activity), run before the app's own. */
-export const platformMigrations = { ...authMigrations, ...rbacMigrations, ...activityMigrations, ...sequenceMigrations };
+export const platformMigrations = { ...authMigrations, ...rbacMigrations, ...activityMigrations, ...sequenceMigrations, ...fileMigrations };
 
 /**
  * Sign-in API, desk users from .env, then every module (routes + permissions) and the activity API.
@@ -28,8 +30,18 @@ export async function registerPlatform(
   db: Database,
   modules: ModuleDefinition<never>[] = [],
 ): Promise<void> {
+  await registerFileMultipart(app);
   await registerAuth(app, db, { secure: process.env.NODE_ENV === "production" });
   const created = await seedDeskUsers(db);
   if (created.length) app.log.info(`platform: created desk users ${created.join(", ")}`);
   await registerModules(app, db, modules);
+  if (process.env.FILES_DIR) {
+    const clean = () => cleanPrivateFiles(db, (message) => app.log.warn(message))
+      .then((count) => { if (count) app.log.info({ count }, "Private files cleaned"); })
+      .catch((error: unknown) => app.log.error({ error }, "Private file cleanup failed"));
+    void clean();
+    const timer = setInterval(() => void clean(), 24 * 60 * 60 * 1000);
+    timer.unref();
+    app.addHook("onClose", async () => { clearInterval(timer); });
+  }
 }

@@ -1,6 +1,7 @@
 import type { ActivityEntry, BaseRecord, ListQuery, ListResult, ScrollResult } from "@codexsun/contracts";
 import type { Actor, IService } from "../contracts/index.ts";
 import { HttpError } from "../http/errors.ts";
+import { prepareRestoredFiles, syncPrivateFiles } from "../files/attach.ts";
 import { ServiceBase } from "./service-base.ts";
 
 export type { ServiceDeps } from "./service-base.ts";
@@ -10,6 +11,9 @@ type Values = Record<string, unknown>;
 const NOT_RESTORED = new Set(["uuid", "created_by", "updated_by", "created_at", "updated_at"]);
 
 export class Service<T extends BaseRecord> extends ServiceBase<T> implements IService<T> {
+  private syncFiles(db: import("../database/connection.ts").MigrationDb, uuid: string, record: Values, actor: Actor, previous?: Values) {
+    return syncPrivateFiles(db, this.deps.moduleName ?? this.deps.repo.name, uuid, this.deps.schema, this.deps.lines ?? [], record, actor, previous);
+  }
   list(query: ListQuery): Promise<ListResult<T>> {
     return this.deps.repo.list(query);
   }
@@ -18,7 +22,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.deps.repo.scroll(query);
   }
 
-  async get(uuid: string): Promise<T> {
+  async get(uuid: string, _actor?: Actor): Promise<T> {
     const record = await this.deps.repo.find(uuid);
     if (!record) throw this.notFound();
     if (!this.deps.lines?.length) return record;
@@ -39,6 +43,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         values = (await behaviour.beforeInsert?.(values, actor, db)) ?? values;
       const record = await repo.insert(values, actor);
       if (!this.deps.lines?.length) {
+        await this.syncFiles(db, record.uuid, record as unknown as Values, actor);
         await log("create", record.uuid, null, record);
         await this.afterSave(record, actor);
         return record;
@@ -50,6 +55,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         if (rows) await this.syncLines(line, id, rows, actor, db);
       }
       const after = await this.attachLines(record, id, db);
+      await this.syncFiles(db, record.uuid, after, actor);
       await log("create", record.uuid, null, after);
       await this.afterSave(record, actor);
       return this.addVersion(after) as T;
@@ -74,6 +80,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
       if (!this.deps.lines?.length) {
         const { deleted_at: _deleted, ...before } = locked;
         const record = (await repo.update(uuid, values, actor)) as T;
+        await this.syncFiles(db, uuid, record as unknown as Values, actor, locked as unknown as Values);
         await log("update", uuid, before, record);
         await this.afterSave(record, actor);
         return record;
@@ -93,6 +100,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         if (rows) await this.syncLines(line, id, rows, actor, db);
       }
       const after = await this.attachLines(record, id, db);
+      await this.syncFiles(db, uuid, after, actor, before);
       await log("update", uuid, before, after);
       await this.afterSave(record, actor);
       return this.addVersion(after) as T;
@@ -130,8 +138,6 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, version) as Values | undefined;
         if (!snapshot)
           throw new HttpError(404, "not-found", "That version was not found in the history.");
-        const lineFields = new Set((this.deps.lines ?? []).map((line) => line.field));
-        values = Object.fromEntries(Object.entries(snapshot).filter(([key]) => !NOT_RESTORED.has(key) && !lineFields.has(key) && (!lineFields.size || key !== "version")));
       } else if (!current.deleted_at) {
         throw new HttpError(
           409,
@@ -142,9 +148,18 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         const deletion = (await this.deps.activity?.history(db, repo.name, uuid))?.find((entry) => entry.action === "delete");
         if (deletion) snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, deletion.uuid) as Values | undefined;
       }
+      if (snapshot) {
+        snapshot = structuredClone(snapshot);
+        await prepareRestoredFiles(db, this.deps.moduleName ?? repo.name, uuid, this.deps.schema, this.deps.lines ?? [], snapshot, actor);
+        if (version) {
+          const lineFields = new Set((this.deps.lines ?? []).map((line) => line.field));
+          values = Object.fromEntries(Object.entries(snapshot).filter(([key]) => !NOT_RESTORED.has(key) && !lineFields.has(key) && (!lineFields.size || key !== "version")));
+        }
+      }
       const { deleted_at: _deleted, ...currentRecord } = current;
       if (!this.deps.lines?.length) {
         const record = (await repo.restore(uuid, values, actor)) as T;
+        await this.syncFiles(db, uuid, record as unknown as Values, actor, currentRecord as unknown as Values);
         await log("restore", uuid, currentRecord, record);
         return record;
       }
@@ -158,6 +173,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
         await this.restoreLines(line, id, rows, actor, db);
       }
       const after = await this.attachLines(record, id, db);
+      await this.syncFiles(db, uuid, after, actor, current.deleted_at ? undefined : before);
       await log("restore", uuid, before, after);
       return this.addVersion(after) as T;
     });

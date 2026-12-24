@@ -23,6 +23,8 @@ export const EnvSchema = z.object({
     .refine((value) => value !== "cx_", "DB_PREFIX cx_ belongs to the platform")
     .default(""),
   LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  /** Private files must live outside the application's public web and dist folders. */
+  FILES_DIR: z.string().min(1).optional(),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

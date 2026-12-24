@@ -11,6 +11,7 @@ import {
 import { type Migration, runMigrations } from "./database/migrations.ts";
 import { setTablePrefix } from "./database/prefix.ts";
 import { loadEnv } from "./env.ts";
+import { validateFilesDir } from "./files/storage.ts";
 import { createApp } from "./http/app.ts";
 import { registerHealth } from "./http/health.ts";
 
@@ -49,6 +50,7 @@ export async function startServer({
     version: string;
   };
   const env = loadEnv();
+  validateFilesDir(fileURLToPath(root), env.FILES_DIR);
   const name = nameOverride ?? env.APP_NAME;
   setTablePrefix(env.DB_PREFIX);
 

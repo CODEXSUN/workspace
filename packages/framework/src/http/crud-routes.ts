@@ -61,7 +61,7 @@ export function registerCrudRoutes(
   app.get(
     `${path}/:uuid`,
     { preHandler: can("view"), ...doc(`Get one of ${tag}`) },
-    async (request) => service.get(uuidOf(request)),
+    async (request) => service.get(uuidOf(request), actorOf(request)),
   );
 
   app.post(

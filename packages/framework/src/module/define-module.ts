@@ -9,6 +9,9 @@ import {
   SYSTEM,
 } from "../contracts/index.ts";
 import type { Database, MigrationDb } from "../database/connection.ts";
+import { allFileRules, fileRules } from "../files/rules.ts";
+import { registerPrivateFiles } from "../files/routes.ts";
+import { registerFileModule } from "../files/registry.ts";
 import { actorOf, registerCrudRoutes } from "../http/crud-routes.ts";
 import { Repository } from "./repository.ts";
 import { Service, type ServiceDeps } from "./service.ts";
@@ -135,10 +138,13 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
   const ServiceClass = options.service ?? Service<T>;
   const RepositoryClass = options.repository ?? Repository<T>;
 
-  const createService = (db: MigrationDb, activity?: IActivityLog, lines = options.lines ?? []) =>
-    new ServiceClass({
+  const createService = (db: MigrationDb, activity?: IActivityLog, lines = options.lines ?? []) => {
+    const repo = new RepositoryClass(db, options.table, options.searchable ?? []);
+    repo.jsonFields = new Set([...fileRules(options.schema)].filter(([, rule]) => rule.kind === "images").map(([key]) => key));
+    return new ServiceClass({
       db: db as Database,
-      repo: new RepositoryClass(db, options.table, options.searchable ?? []),
+      repo,
+      moduleName: options.name,
       schema: options.schema,
       label: options.label,
       behaviours: options.behaviours ?? [],
@@ -146,6 +152,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       lines,
       lineOf: options.lineOf,
     });
+  };
 
   return {
     name: options.name,
@@ -180,6 +187,16 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       }
       const path = `/api/${options.name}`;
       const service = createService(ctx.db, ctx.activity);
+      const privateFiles = allFileRules(options.schema, options.lines ?? []);
+      if (privateFiles.size) {
+        registerFileModule(ctx.db, { name: options.name, table: options.table, schema: options.schema, lines: options.lines ?? [] });
+        const right = `${options.name}.files`;
+        ctx.addPermissions([right]);
+        const configured = options.defaults?.admin;
+        if (configured !== undefined)
+          ctx.addRoleDefaults({ admin: configured === "*" || configured.includes("files") || configured.includes(right) ? [right] : [] }, [right]);
+        registerPrivateFiles(app, { module: options.name, table: options.table, rules: privateFiles, service, ctx });
+      }
       registerCrudRoutes(app, {
         path,
         tag: options.name,

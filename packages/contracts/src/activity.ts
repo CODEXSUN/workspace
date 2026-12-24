@@ -1,5 +1,5 @@
 /** One line of history (cx_activity). Written by the server on every change; never edited. */
-export type ActivityAction = "create" | "update" | "delete" | "restore";
+export type ActivityAction = "create" | "update" | "delete" | "restore" | "open" | "file-delete";
 
 export type ActivityEntry = {
   uuid: string;

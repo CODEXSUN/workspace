@@ -24,6 +24,15 @@ const required = (column: ColumnDefinitionBuilder) => column.notNull();
  *   createTable(db, "texlabs_orders", [column.text("code"), column.date("ordered_on"), column.select("status", orderStatusOptions)])
  */
 export const column = {
+  /** Private file identifiers and ordered identifier lists. */
+  image: (name: string): ColumnSpec => [name, "char(36)"],
+  file: (name: string): ColumnSpec => [name, "char(36)"],
+  images: (name: string): ColumnSpec => [name, "json"],
+  /** Fixed precision decimal, with an optional SQL NULL. */
+  decimal: (name: string, precision: number, scale: number, optional = false): ColumnSpec => {
+    if (!Number.isInteger(precision) || !Number.isInteger(scale) || precision < 1 || precision > 65 || scale < 0 || scale > Math.min(precision, 30)) throw new Error("Invalid decimal precision or scale.");
+    return [name, `decimal(${precision}, ${scale})`, optional ? undefined : required];
+  },
   /** Short text, required (varchar 190). */
   text: (name: string, length = 190, optional = false, unique = false): ColumnSpec => [
     name,

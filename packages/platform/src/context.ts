@@ -49,7 +49,7 @@ export function createModuleContext(
       if (!allowed({ permissions }, permission)) {
         throw new HttpError(403, "forbidden", `You do not have permission: ${permission}.`);
       }
-      request.actor = { uuid: user.uuid, name: user.name, role: user.role, ip: request.ip };
+      request.actor = { uuid: user.uuid, name: user.name, role: user.role, ip: request.ip, permissions };
     },
   };
 }
