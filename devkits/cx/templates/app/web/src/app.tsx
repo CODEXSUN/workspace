@@ -53,13 +53,15 @@ function GoToDesk() {
   return null;
 }
 
-/** Each role has one desk; a desk path outside it sends the user to their own desk. */
+/** Roles can open their own desk and desks below it. */
 function DeskRouter({ path }: { path: string }) {
   const { user } = useAuth();
   const home = deskPathForRole(user?.role);
-  const requestedUserDesk = user?.role === "admin" && (path === "/app" || path.startsWith("/app/"));
-  const desk = requestedUserDesk ? userDesk : desks[home] ?? userDesk;
-  const inDesk = requestedUserDesk || path === desk.base || path.startsWith(`${desk.base}/`);
+  const requested = deskPath.exec(path)?.[1];
+  const requestedBase = requested ? `/${requested}` : "";
+  const levels = ["/app", "/admin", "/sa"];
+  const inDesk = levels.indexOf(requestedBase) >= 0 && levels.indexOf(requestedBase) <= levels.indexOf(home);
+  const desk = desks[requestedBase] ?? userDesk;
 
   useEffect(() => {
     if (!inDesk) navigate(home, true);
