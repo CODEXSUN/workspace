@@ -1,4 +1,4 @@
-import { type EntityListColumn, ListPage, toast } from "@codexsun/ui/web";
+import { type EntityListColumn, ListPage, toast, useAuth } from "@codexsun/ui/web";
 import { useCallback, useEffect, useState } from "react";
 import { type {{MODEL_NAME}}, {{CAMEL}}Api } from "./api.ts";
 
@@ -18,6 +18,7 @@ const go = (to: string) => {
 };
 
 export function {{COMPONENT_NAME}}ListPage() {
+  const { can } = useAuth();
   const [rows, setRows] = useState<{{MODEL_NAME}}[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -61,8 +62,9 @@ export function {{COMPONENT_NAME}}ListPage() {
       error={error || undefined}
       onRetry={() => void load()}
       onView={open}
-      onEdit={open}
-      onForceDelete={(record) => void remove(record)}
+      permissionPrefix="{{ENTITY_SLUG}}"
+      onEdit={can("{{ENTITY_SLUG}}.update") ? open : undefined}
+      onDelete={can("{{ENTITY_SLUG}}.delete") ? (record) => void remove(record) : undefined}
     />
   );
 }
