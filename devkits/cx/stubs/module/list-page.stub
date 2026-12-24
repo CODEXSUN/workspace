@@ -41,7 +41,6 @@ export function {{COMPONENT_NAME}}ListPage() {
 
   const open = (record: {{MODEL_NAME}}) => go(`${moduleBase()}/${record.uuid}`);
   const remove = async (record: {{MODEL_NAME}}) => {
-    if (!window.confirm("Delete this {{SINGULAR_LOWER}}?")) return;
     try {
       await {{CAMEL}}Api.remove(record.uuid);
       toast.success("{{SINGULAR_LABEL}} deleted");

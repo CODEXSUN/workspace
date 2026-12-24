@@ -8,6 +8,7 @@ Current version: 1.0.1
 
 ### Changes
 
+- Generated lists ask once before a delete: the shared dialog of ListPage; the extra browser box is gone (from T131).
 - Module stubs for D034: contract (shared/<m>/), module, service, migration with `column.*`, seed, test, typed web client.
 - Select fields become const lists in the contract, reused by migration and form; `--routes`, `--repository`.
 - Generated code is formatted by Biome before writing, so a Biome run no longer blocks `--force`.
