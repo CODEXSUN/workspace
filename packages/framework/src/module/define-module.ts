@@ -23,6 +23,13 @@ export type ReferenceDataSet = {
   rows: Array<Record<string, unknown> & { managed?: boolean }>;
 };
 
+/** A child module mounted under one field of its parent record. */
+export type ModuleLine = {
+  field: string;
+  module: ModuleDefinition<BaseRecord>;
+  lines?: ModuleLine[];
+};
+
 /** What a module's own extra routes get (see ModuleOptions.routes). */
 export type ModuleRoutes<T extends BaseRecord> = {
   app: FastifyInstance;
@@ -61,6 +68,10 @@ export type ModuleOptions<T extends BaseRecord> = {
   schema: z.ZodObject;
   /** Columns the list search looks in. */
   searchable?: string[];
+  /** Child record modules saved with this parent in one transaction. */
+  lines?: ModuleLine[];
+  /** Parent module name for a module used only as a child row. */
+  lineOf?: string;
   /** Your service class (only if the module has its own rules). */
   service?: new (
     deps: ServiceDeps<T>,
@@ -87,13 +98,28 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
   permissions: string[];
   defaults: Record<string, "*" | string[]>;
   referenceData: ReferenceDataSet[];
+  schema: z.ZodObject;
+  behaviours: IBehaviour[];
+  searchable: string[];
+  lines: ModuleLine[];
+  lineOf?: string;
   /** Adds the 7 routes (each behind its permission) and the permissions to the catalogue. */
   register(app: FastifyInstance, ctx: IModuleContext): void;
   /** A service on any database (used by register and by seeds). */
-  createService(db: MigrationDb, activity?: IActivityLog): Service<T>;
+  createService(db: MigrationDb, activity?: IActivityLog, lines?: ModuleLine[]): Service<T>;
   /** Saves sample rows through the service (same rules, e.g. hashing). Rows that clash are skipped. */
   seed(db: MigrationDb, rows: Array<Record<string, unknown>>): Promise<void>;
 };
+
+function validateLineTree(parentName: string, parentSchema: z.ZodObject, lines: ModuleLine[]) {
+  for (const line of lines) {
+    if (line.module.lineOf !== parentName)
+      throw new Error(`Line module '${line.module.name}' must set lineOf to '${parentName}'.`);
+    if (!Object.hasOwn(parentSchema.shape, line.field))
+      throw new Error(`Line field '${line.field}' is missing from module '${parentName}' schema.`);
+    validateLineTree(line.module.name, line.module.schema, line.lines ?? []);
+  }
+}
 
 /**
  * One place that says what a module is (like a Laravel service provider):
@@ -102,11 +128,12 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
  *     schema: UserSchema, searchable: ["name", "email"], behaviours: [hashesPassword("password")] });
  */
 export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): ModuleDefinition<T> {
+  validateLineTree(options.name, options.schema, options.lines ?? []);
   const desk = options.desk ?? "user";
   const ServiceClass = options.service ?? Service<T>;
   const RepositoryClass = options.repository ?? Repository<T>;
 
-  const createService = (db: MigrationDb, activity?: IActivityLog) =>
+  const createService = (db: MigrationDb, activity?: IActivityLog, lines = options.lines ?? []) =>
     new ServiceClass({
       db: db as Database,
       repo: new RepositoryClass(db, options.table, options.searchable ?? []),
@@ -114,6 +141,8 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       label: options.label,
       behaviours: options.behaviours ?? [],
       activity,
+      lines,
+      lineOf: options.lineOf,
     });
 
   return {
@@ -121,11 +150,17 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     table: options.table,
     label: options.label,
     desk,
-    permissions: modulePermissions(options.name),
+    schema: options.schema,
+    behaviours: options.behaviours ?? [],
+    searchable: options.searchable ?? [],
+    lines: options.lines ?? [],
+    ...(options.lineOf ? { lineOf: options.lineOf } : {}),
+    permissions: options.lineOf ? [] : modulePermissions(options.name),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
 
     register(app, ctx) {
+      if (options.lineOf) return;
       ctx.addPermissions(modulePermissions(options.name));
       const moduleRights = modulePermissions(options.name);
       for (const [role, actions] of Object.entries(options.defaults ?? {})) {

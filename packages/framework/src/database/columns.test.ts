@@ -18,6 +18,12 @@ test("column helpers give name and SQL type", () => {
   assert.deepEqual(column.email("email", true, true)[3], { unique: true });
   assert.deepEqual(column.code("code")[3], { unique: true });
   assert.deepEqual(column.longText("notes", true, true)[3], { unique: true, hash: true });
+  const parent = column.parent("requests");
+  assert.equal(parent[0], "parent_id");
+  assert.equal(parent[1], "integer");
+  assert.deepEqual(parent[3], { index: true, parent: "requests" });
+  assert.deepEqual(column.parent("request")[3], { index: true, parent: "requests" });
+  assert.deepEqual(column.parent("person", "people")[3], { index: true, parent: "people" });
 });
 
 test("common columns are the fixed standard, in order", () => {

@@ -8,7 +8,7 @@ import { HttpError } from "../http/errors.ts";
 type Row = Record<string, unknown>;
 
 /** Columns that never leave the server: internal id, soft-delete marker, password hashes. */
-const HIDDEN = new Set(["id", "deleted_at", "password_hash"]);
+const HIDDEN = new Set(["id", "parent_id", "deleted_at", "password_hash"]);
 
 /** A database row → the record the API returns. */
 function toRecord<T>(row: Row): T {

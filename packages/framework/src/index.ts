@@ -50,6 +50,7 @@ export {
   type Desk,
   defineModule,
   type ModuleDefinition,
+  type ModuleLine,
   type ModuleOptions,
   type ModuleRoutes,
   type ReferenceDataSet,

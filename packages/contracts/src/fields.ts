@@ -29,8 +29,16 @@ export const field = {
       .max(190)
       .refine((value) => value === "" || value.length >= 8, "Use at least 8 characters")
       .default(""),
-  /** Yes/no. */
-  boolean: () => z.boolean().default(false),
+  /** Yes/no. MariaDB may return booleans as 0 or 1. */
+  boolean: () => z.union([z.boolean(), z.literal(0).transform(() => false), z.literal(1).transform(() => true)]).default(false),
+  /** An ordered set of child rows. Existing rows carry their uuid; new rows omit it. */
+  lines: <T extends z.ZodObject>(schema: T, options: { min?: number } = {}) => {
+    const lineSchema = schema.extend({ uuid: z.string().length(8).optional() });
+    const lines = z.array(lineSchema);
+    return options.min === undefined
+      ? lines
+      : lines.min(options.min, `Add at least ${options.min} line${options.min === 1 ? "" : "s"}.`);
+  },
   /** Link to another record by its public uuid. */
   reference: (label: string) => z.string().length(8, `Pick a ${label.toLowerCase()}`),
   /** Accept an omitted, blank or null value and store it as SQL NULL. */

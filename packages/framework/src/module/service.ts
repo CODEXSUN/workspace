@@ -1,55 +1,15 @@
-import type {
-  ActivityEntry,
-  BaseRecord,
-  ListQuery,
-  ListResult,
-  ScrollResult,
-} from "@codexsun/contracts";
-import type { z } from "zod";
-import type { Actor, IActivityLog, IBehaviour, IService } from "../contracts/index.ts";
-import type { Database, MigrationDb } from "../database/connection.ts";
-import { inTransaction } from "../database/transaction.ts";
+import type { ActivityEntry, BaseRecord, ListQuery, ListResult, ScrollResult } from "@codexsun/contracts";
+import type { Actor, IService } from "../contracts/index.ts";
 import { HttpError } from "../http/errors.ts";
-import type { Repository } from "./repository.ts";
+import { ServiceBase } from "./service-base.ts";
 
+export type { ServiceDeps } from "./service-base.ts";
 type Values = Record<string, unknown>;
 
-/** Everything a service needs. defineModule() builds it; a module never does. */
-export type ServiceDeps<T extends BaseRecord> = {
-  db: Database;
-  repo: Repository<T>;
-  schema: z.ZodObject;
-  label: string;
-  behaviours: IBehaviour[];
-  /** History writer. Missing only for seeds (no history for sample data). */
-  activity?: IActivityLog;
-};
-
-/** Fields that are never copied back on restore (the record's identity and the common fields). */
+/** Validates, saves and records each module change in one transaction. */
 const NOT_RESTORED = new Set(["uuid", "created_by", "updated_by", "created_at", "updated_at"]);
 
-/**
- * Business layer of one module. The base does everything common:
- * validate (shared schema) → behaviours → your hook → save → history, all in one transaction.
- * A module service only overrides the hooks it needs (beforeCreate, beforeUpdate, beforeDelete, afterSave).
- */
-export class Service<T extends BaseRecord> implements IService<T> {
-  protected readonly deps: ServiceDeps<T>;
-
-  constructor(deps: ServiceDeps<T>) {
-    this.deps = deps;
-  }
-
-  /** The module's repository (its own class when the module has one). */
-  protected get repo(): Repository<T> {
-    return this.deps.repo;
-  }
-
-  /** The database, for any query (Kysely: this.db.selectFrom(...), or sql`...`). */
-  protected get db(): Database {
-    return this.deps.db;
-  }
-
+export class Service<T extends BaseRecord> extends ServiceBase<T> implements IService<T> {
   list(query: ListQuery): Promise<ListResult<T>> {
     return this.deps.repo.list(query);
   }
@@ -61,11 +21,15 @@ export class Service<T extends BaseRecord> implements IService<T> {
   async get(uuid: string): Promise<T> {
     const record = await this.deps.repo.find(uuid);
     if (!record) throw this.notFound();
-    return record;
+    if (!this.deps.lines?.length) return record;
+    const id = await this.internalId(uuid);
+    if (id === undefined) throw this.notFound();
+    return this.addVersion(await this.attachLines(record, id)) as T;
   }
 
   async create(input: unknown, actor: Actor): Promise<T> {
-    let values = this.deps.schema.parse(input) as Values;
+    const split = this.splitLines(this.deps.schema.parse(input) as Values);
+    let values = split.record;
     for (const behaviour of this.deps.behaviours)
       values = (await behaviour.beforeCreate?.(values, actor)) ?? values;
     values = await this.beforeCreate(values, actor);
@@ -74,38 +38,81 @@ export class Service<T extends BaseRecord> implements IService<T> {
       for (const behaviour of this.deps.behaviours)
         values = (await behaviour.beforeInsert?.(values, actor, db)) ?? values;
       const record = await repo.insert(values, actor);
-      await log("create", record.uuid, null, record);
+      if (!this.deps.lines?.length) {
+        await log("create", record.uuid, null, record);
+        await this.afterSave(record, actor);
+        return record;
+      }
+      const id = await this.internalId(record.uuid, db);
+      if (id === undefined) throw new HttpError(500, "internal", "Could not find the saved record.");
+      for (const line of this.deps.lines ?? []) {
+        const rows = split.lines[line.field];
+        if (rows) await this.syncLines(line, id, rows, actor, db);
+      }
+      const after = await this.attachLines(record, id, db);
+      await log("create", record.uuid, null, after);
       await this.afterSave(record, actor);
-      return record;
+      return this.addVersion(after) as T;
     });
   }
 
   async update(uuid: string, input: unknown, actor: Actor): Promise<T> {
+    const expectedVersion = typeof (input as Values | null)?.version === "string"
+      ? String((input as Values).version)
+      : "";
     // Only the fields that were sent change (schema defaults must not overwrite fields that were left out).
     const sent = new Set(Object.keys((input ?? {}) as Values));
-    const parsed = this.deps.schema.partial().parse(input) as Values;
-    let values = Object.fromEntries(Object.entries(parsed).filter(([key]) => sent.has(key)));
+    const split = this.splitLines(this.deps.schema.partial().parse(input) as Values);
+    let values = Object.fromEntries(Object.entries(split.record).filter(([key]) => sent.has(key)));
     for (const behaviour of this.deps.behaviours)
       values = (await behaviour.beforeUpdate?.(values, actor)) ?? values;
     values = await this.beforeUpdate(uuid, values, actor);
 
-    return this.inTransaction(actor, async (repo, log) => {
+    return this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
-      const { deleted_at: _deleted, ...before } = locked;
+      if (!this.deps.lines?.length) {
+        const { deleted_at: _deleted, ...before } = locked;
+        const record = (await repo.update(uuid, values, actor)) as T;
+        await log("update", uuid, before, record);
+        await this.afterSave(record, actor);
+        return record;
+      }
+      const id = await this.internalId(uuid, db);
+      if (id === undefined) throw this.notFound();
+      const before = await this.attachLines(locked, id, db);
+      delete before.deleted_at;
+      if (!expectedVersion || this.addVersion(before).version !== expectedVersion)
+        throw new HttpError(409, "conflict", `This ${this.deps.label.toLowerCase()} changed since you opened it. Reload before saving.`);
       const record = (await repo.update(uuid, values, actor)) as T;
-      await log("update", uuid, before, record);
+      for (const line of this.deps.lines ?? []) {
+        const rows = split.lines[line.field];
+        if (rows) await this.syncLines(line, id, rows, actor, db);
+      }
+      const after = await this.attachLines(record, id, db);
+      await log("update", uuid, before, after);
       await this.afterSave(record, actor);
-      return record;
+      return this.addVersion(after) as T;
     });
   }
 
   async delete(uuid: string, actor: Actor): Promise<void> {
     await this.beforeDelete(uuid, actor);
-    await this.inTransaction(actor, async (repo, log) => {
+    await this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
-      if (!locked || !(await repo.softDelete(uuid, actor))) throw this.notFound();
-      const { deleted_at: _deleted, ...before } = locked;
+      if (!locked) throw this.notFound();
+      if (!this.deps.lines?.length) {
+        if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
+        const { deleted_at: _deleted, ...before } = locked;
+        await log("delete", uuid, before, null);
+        return;
+      }
+      const id = await this.internalId(uuid, db);
+      if (id === undefined) throw this.notFound();
+      const before = await this.attachLines(locked, id, db);
+      delete before.deleted_at;
+      for (const line of this.deps.lines ?? []) await this.lineService(line, db).deleteLinesForParent(id, actor);
+      if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
       await log("delete", uuid, before, null);
     });
   }
@@ -115,24 +122,41 @@ export class Service<T extends BaseRecord> implements IService<T> {
       const current = await repo.lock(uuid, true);
       if (!current) throw this.notFound();
       let values: Values = {};
+      let snapshot: Values | undefined;
       if (version) {
-        const snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, version);
+        snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, version) as Values | undefined;
         if (!snapshot)
           throw new HttpError(404, "not-found", "That version was not found in the history.");
-        values = Object.fromEntries(
-          Object.entries(snapshot).filter(([key]) => !NOT_RESTORED.has(key)),
-        );
+        const lineFields = new Set((this.deps.lines ?? []).map((line) => line.field));
+        values = Object.fromEntries(Object.entries(snapshot).filter(([key]) => !NOT_RESTORED.has(key) && !lineFields.has(key) && (!lineFields.size || key !== "version")));
       } else if (!current.deleted_at) {
         throw new HttpError(
           409,
           "conflict",
           `${this.deps.label} is not deleted. Pick a version to roll back to.`,
         );
+      } else if (this.deps.lines?.length) {
+        const deletion = (await this.deps.activity?.history(db, repo.name, uuid))?.find((entry) => entry.action === "delete");
+        if (deletion) snapshot = await this.deps.activity?.snapshot(db, repo.name, uuid, deletion.uuid) as Values | undefined;
       }
-      const { deleted_at: _deleted, ...before } = current;
+      const { deleted_at: _deleted, ...currentRecord } = current;
+      if (!this.deps.lines?.length) {
+        const record = (await repo.restore(uuid, values, actor)) as T;
+        await log("restore", uuid, currentRecord, record);
+        return record;
+      }
+      const id = await this.internalId(uuid, db, true);
+      if (id === undefined) throw this.notFound();
+      const before = current.deleted_at ? currentRecord : await this.attachLines(currentRecord as unknown as T, id, db);
       const record = (await repo.restore(uuid, values, actor)) as T;
-      await log("restore", uuid, before, record);
-      return record;
+      for (const line of this.deps.lines ?? []) {
+        const value = snapshot?.[line.field];
+        const rows = Array.isArray(value) ? value : [];
+        await this.restoreLines(line, id, rows, actor, db);
+      }
+      const after = await this.attachLines(record, id, db);
+      await log("restore", uuid, before, after);
+      return this.addVersion(after) as T;
     });
   }
 
@@ -141,64 +165,4 @@ export class Service<T extends BaseRecord> implements IService<T> {
     return this.deps.activity.history(this.deps.db, this.deps.repo.name, uuid);
   }
 
-  // ---------------------------------------------------------------- hooks: override in the module service
-
-  /** Change or check values before a new record is saved. */
-  protected async beforeCreate(values: Values, _actor: Actor): Promise<Values> {
-    return values;
-  }
-
-  /** Change or check values before a record is changed (only the sent fields are in `values`). */
-  protected async beforeUpdate(_uuid: string, values: Values, _actor: Actor): Promise<Values> {
-    return values;
-  }
-
-  /** Stop a delete by throwing an HttpError (e.g. "still used by invoices"). */
-  protected async beforeDelete(_uuid: string, _actor: Actor): Promise<void> {}
-
-  /** After create or update, inside the same transaction. */
-  protected async afterSave(_record: T, _actor: Actor): Promise<void> {}
-
-  // ---------------------------------------------------------------- internals
-
-  private notFound() {
-    return new HttpError(404, "not-found", `${this.deps.label} not found.`);
-  }
-
-  /** Runs work in one transaction; `log` writes the history line inside the same transaction. */
-  private inTransaction<R>(
-    actor: Actor,
-    work: (
-      repo: Repository<T>,
-      log: (
-        action: "create" | "update" | "delete" | "restore",
-        uuid: string,
-        before: unknown,
-        after: unknown,
-      ) => Promise<void>,
-      db: Database,
-    ) => Promise<R>,
-  ): Promise<R> {
-    const run = async (trx: MigrationDb) => {
-      const repo = this.deps.repo.withDb(trx);
-      const log = async (
-        action: "create" | "update" | "delete" | "restore",
-        uuid: string,
-        before: unknown,
-        after: unknown,
-      ) => {
-        await this.deps.activity?.record(trx, {
-          table: repo.name,
-          record_uuid: uuid,
-          action,
-          before,
-          after,
-          actor,
-        });
-      };
-      return work(repo, log, trx as Database);
-    };
-    // Short READ COMMITTED transaction, retried on deadlock; joins an open one (e.g. a seed in its migration).
-    return inTransaction(this.deps.db, run);
-  }
 }

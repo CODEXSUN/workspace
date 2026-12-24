@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added `field.lines()` for ordered child rows with optional minimum counts.
+
 ## 1.0.1
 
 - `field.*` rules (pair with `column.*`), `toOptions`, `resourceClient` (typed API of a module).

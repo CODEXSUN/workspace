@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added nested line modules, ordered parent links, atomic parent saves, parent history snapshots and content-version checks.
+
 ## 1.0.1
 
 - D034 structure: contracts/, database/, http/, module/, behaviours/, security/ (passwords moved here from platform).

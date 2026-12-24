@@ -36,15 +36,26 @@ export async function createTable(
     .ifNotExists()
     .addColumn("id", "integer", (column) => column.primaryKey().autoIncrement())
     .addColumn("uuid", "char(8)", (column) => column.notNull().unique()) as unknown as Table;
+  let parentTable: string | undefined;
   if (typeof columns === "function") table = columns(table);
   else
     for (const [column, type, build, options] of columns) {
+      if (options?.parent) parentTable = options.parent;
       table = table.addColumn(column, type as never, build ?? ((c) => c));
       if (options?.hash)
         table = table.addColumn(`${column}_unique_digest`, "char(64)", (c) =>
           c.generatedAlwaysAs(sql`sha2(${sql.ref(column)}, 256)`).stored(),
         );
     }
+  if (parentTable) {
+    table = table.addColumn("position", "integer", (column) => column.notNull().defaultTo(0));
+    table = table.addForeignKeyConstraint(
+      `fk_${real}_parent_id`,
+      ["parent_id"] as never,
+      physicalTable(parentTable),
+      ["id"] as never,
+    );
+  }
   for (const [column, type, build] of COMMON_COLUMNS)
     table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();

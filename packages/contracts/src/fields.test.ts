@@ -14,6 +14,8 @@ test("field rules check like the standard says", () => {
   assert.equal(field.password().safeParse("short").success, false);
   assert.equal(field.password().safeParse("").success, true);
   assert.equal(field.number().parse("12.5"), 12.5);
+  assert.equal(field.boolean().parse(0), false);
+  assert.equal(field.boolean().parse(1), true);
   assert.equal(field.select(["open", "done"] as const).safeParse("other").success, false);
 });
 
@@ -30,6 +32,17 @@ test("optional fields accept missing, blank and null values as null", () => {
   assert.equal(optionalEmail.parse("person@example.test"), "person@example.test");
   assert.equal(field.optional(field.number()).parse(""), null);
   assert.equal(field.optional(field.date()).parse(null), null);
+});
+
+test("lines validate child rows and optional minimum counts", () => {
+  const line = defineSchema({ sample_type: field.text("Sample type") });
+  const lines = field.lines(line);
+  assert.deepEqual(lines.parse([{ uuid: "Abc12345", sample_type: "Water" }]), [
+    { sample_type: "Water", is_active: true, uuid: "Abc12345" },
+  ]);
+  assert.equal(lines.safeParse([{ uuid: "bad", sample_type: "Water" }]).success, false);
+  assert.equal(field.lines(line, { min: 1 }).safeParse([]).success, false);
+  assert.equal(field.lines(line).safeParse([]).success, true);
 });
 
 test("toOptions makes readable labels", () => {

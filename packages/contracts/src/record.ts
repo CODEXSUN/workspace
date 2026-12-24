@@ -13,6 +13,10 @@ export type BaseRecord = {
   updated_by: string | null;
   created_at: string;
   updated_at: string;
+  /** Response-only order for a row stored as a parent's line. */
+  position?: number;
+  /** Response-only content version for a module that saves lines with its parent. */
+  version?: string;
 };
 
 /** Names of the common fields (forms and lists skip or handle these themselves). */

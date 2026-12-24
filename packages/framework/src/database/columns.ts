@@ -5,7 +5,7 @@ export type ColumnSpec = [
   string,
   string,
   ((column: ColumnDefinitionBuilder) => ColumnDefinitionBuilder)?,
-  { index?: boolean; unique?: boolean; hash?: boolean }?,
+  { index?: boolean; unique?: boolean; hash?: boolean; parent?: string }?,
 ];
 
 const required = (column: ColumnDefinitionBuilder) => column.notNull();
@@ -44,4 +44,7 @@ export const column = {
   boolean: (name: string): ColumnSpec => [name, "boolean", (c) => c.notNull().defaultTo(false)],
   /** Link to another record by its public uuid (8). Indexed, so lookups and joins stay fast on big tables. */
   reference: (name: string): ColumnSpec => [name, "char(8)", undefined, { index: true }],
+  /** Internal parent link. Pass the table name when it differs from the usual plural. */
+  parent: (name: string, table = name.endsWith("s") ? name : `${name}s`): ColumnSpec =>
+    ["parent_id", "integer", required, { index: true, parent: table }],
 };
