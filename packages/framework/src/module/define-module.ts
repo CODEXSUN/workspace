@@ -166,11 +166,17 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       ctx.addPermissions(modulePermissions(options.name));
       const moduleRights = modulePermissions(options.name);
       for (const [role, actions] of Object.entries(options.defaults ?? {})) {
-        ctx.addRoleDefaults({
-          [role]: actions === "*"
-            ? moduleRights
-            : actions.map((action) => action.includes(".") ? action : `${options.name}.${action}`),
-        }, moduleRights);
+        ctx.addRoleDefaults(
+          {
+            [role]:
+              actions === "*"
+                ? moduleRights
+                : actions.map((action) =>
+                    action.includes(".") ? action : `${options.name}.${action}`,
+                  ),
+          },
+          moduleRights,
+        );
       }
       const path = `/api/${options.name}`;
       const service = createService(ctx.db, ctx.activity);
