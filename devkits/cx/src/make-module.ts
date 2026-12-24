@@ -368,6 +368,31 @@ export async function makeModule(
         ),
     ].join(", "),
     SCHEMA_FIELDS: allMapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
+    FILE_IMPORT: /type: "(?:image|images|file)"/u.test(form.fields)
+      ? ", fileClient, type FileDetails"
+      : "",
+    FILE_PATH_IMPORT: /type: "(?:image|images|file)"/u.test(form.fields)
+      ? `, ${camel(entitySlug)}Path`
+      : "",
+    FILE_CLIENT: /type: "(?:image|images|file)"/u.test(form.fields)
+      ? `const fileApi = fileClient(${camel(entitySlug)}Path);`
+      : "",
+    FILE_SETUP: /type: "(?:image|images|file)"/u.test(form.fields)
+      ? `  const [fileDetails, setFileDetails] = useState<Record<string, FileDetails>>({});
+  useEffect(() => {
+    if (!editing || !id) return;
+    let cancelled = false;
+    fileApi.list(id).then((rows) => {
+      if (!cancelled) setFileDetails(Object.fromEntries(rows.map((row) => [row.uuid, row])));
+    }).catch((cause) => {
+      if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load files.");
+    });
+    return () => { cancelled = true; };
+  }, [editing, id]);`
+      : "",
+    FILE_PROP: /type: "(?:image|images|file)"/u.test(form.fields)
+      ? `        files={{ upload: fileApi.upload, url: (uuid, thumb) => fileApi.url(id ?? "", uuid, thumb), details: fileDetails }}`
+      : "",
     OPTION_LISTS: lists.length
       ? `\n${lists.map((list) => `export const ${list.name} = [${list.values.map((v) => JSON.stringify(v)).join(", ")}] as const;`).join("\n")}\n`
       : "",
@@ -378,6 +403,20 @@ export async function makeModule(
     TO_OPTIONS_IMPORT: listNames.length ? `import { toOptions } from "@codexsun/contracts";\n` : "",
     SEARCHABLE: textish.join(", "),
     SAMPLE_INPUT: `{ ${allMapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
+    EMPTY_TEST: fields.some(
+      (field) =>
+        !field.optional &&
+        (["text", "email", "phone", "tel", "number", "decimal", "date", "select"].includes(
+          field.type,
+        ) ||
+          ((field.type === "lines" || field.type === "ticks") && (field.min ?? 0) > 0)),
+    )
+      ? `test("${entitySlug} contract rejects an empty record", () => {
+  assert.equal(${pascal(singular)}Schema.safeParse({}).success, false);
+});`
+      : `test("${entitySlug} contract rejects a non-record", () => {
+  assert.equal(${pascal(singular)}Schema.safeParse(null).success, false);
+});`,
     SEED_ROWS: [1, 2, 3]
       .map((i) => `  { ${allMapped.map((m) => `${m.field.name}: ${m.sample(i)}`).join(", ")} },`)
       .join("\n"),

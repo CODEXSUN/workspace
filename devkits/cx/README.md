@@ -4,6 +4,9 @@ Deterministic app and page scaffolder for Codexsun workspaces.
 
 Run `pnpm cx list`, `pnpm cx make app <name>`, or `pnpm cx make page <app> <entity> --fields "name:text"`. Add `--dry-run` to preview outputs and `--force` to replace changed generated files.
 
+For modules and line modules, `--fields` supports `image`, `images(max=10)`, `file` and
+`decimal(10,7)`. File fields are optional and reject `?` and `!`. Decimal fields accept `?`.
+
 More: [assist/AGENT.md](assist/AGENT.md)
 
 ## Parent forms

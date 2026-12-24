@@ -1,12 +1,13 @@
 import { toast, UpsertForm, type UpsertFormFieldConfig, type UpsertFormValue } from "@codexsun/ui/web";
-import { type BaseRecord, request } from "@codexsun/contracts";
+import { type BaseRecord, request{{FILE_IMPORT}} } from "@codexsun/contracts";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { {{MODEL_NAME}}Schema{{FILE_PATH_IMPORT}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
 import { ApiError, {{CAMEL}}Api } from "./api.ts";
 
 type LineTree = { [name: string]: "ticks" | LineTree };
 const lineTree: LineTree = {{FORM_TREE}};
 const tickRefs: readonly string[] = {{TICK_REFS}};
+{{FILE_CLIENT}}
 
 // The form uses string selections. The API stores each selection as an ordered child row.
 function fromApi(record: Record<string, unknown>, tree: LineTree): Record<string, unknown> {
@@ -57,6 +58,7 @@ export function {{COMPONENT_NAME}}FormPage() {
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+{{FILE_SETUP}}
   const previous = useRef<Record<string, unknown>>({});
   const [tickOptions, setTickOptions] = useState<Record<string, { value: string; label: string; group?: string; inactive?: boolean }[]>>({});
   const fields: UpsertFormFieldConfig[] = [
@@ -134,6 +136,7 @@ export function {{COMPONENT_NAME}}FormPage() {
         errors={errors}
         error={error || undefined}
         saving={saving}
+{{FILE_PROP}}
         onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
         onSubmit={(event) => void submit(event)}
         status={editing ? "Editing" : "New {{SINGULAR_LOWER}}"}

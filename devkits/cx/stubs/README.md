@@ -46,6 +46,10 @@ A rule may be skipped on one line only, with a reason: `// cx-allow: <reason>`.
 
 ## What every module gets without writing code
 
+The `--fields` list accepts `image`, `images(max=10)` and `file` for optional private
+uploads. Do not add `?` or `!` to these types. Use `decimal(10,7)` for a fixed-precision
+number, or `decimal(10,7)?` for a nullable one. These types also work in `--line-of` modules.
+
 - **Common fields** on every table: `id` (internal), `uuid` (8 letters/digits, public), `is_active`, `created_by`,
   `updated_by` (user uuid), `created_at`, `updated_at`, `deleted_at`. Never list them in `--fields`.
 - **7 routes** `/api/<m>`: list · get · create · PATCH update · delete (soft) · `/:uuid/history` · `/:uuid/restore`.

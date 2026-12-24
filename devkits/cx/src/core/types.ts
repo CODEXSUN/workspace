@@ -26,6 +26,8 @@ export type Field = {
   sample?: string;
   min?: number;
   max?: number;
+  precision?: number;
+  scale?: number;
 };
 
 export type DeskKey = "user" | "admin" | "sa";

@@ -6,12 +6,37 @@ export type PrivateFileOptions = {
   open?: string | string[];
   change?: string | string[];
 };
-export type PrivateFileRule = PrivateFileOptions & { kind: "image" | "images" | "file"; max: number };
+export type PrivateFileRule = PrivateFileOptions & {
+  kind: "image" | "images" | "file";
+  max: number;
+};
 const fileId = z.string().uuid();
-const fileRule = (kind: PrivateFileRule["kind"], options: PrivateFileOptions, max = 1): PrivateFileRule => {
-  if (!Number.isSafeInteger(max) || max < 1 || (options.maxBytes !== undefined && (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1))) throw new Error("Invalid private file limit.");
+const fileRule = (
+  kind: PrivateFileRule["kind"],
+  options: PrivateFileOptions,
+  max = 1,
+): PrivateFileRule => {
+  if (
+    !Number.isSafeInteger(max) ||
+    max < 1 ||
+    (options.maxBytes !== undefined &&
+      (!Number.isSafeInteger(options.maxBytes) || options.maxBytes < 1))
+  )
+    throw new Error("Invalid private file limit.");
   return { ...options, kind, max };
 };
+
+function fitsDecimal(value: string | number, precision: number, scale: number) {
+  const match = /^[+-]?(\d+)(?:\.(\d*))?(?:e([+-]?\d+))?$/iu.exec(String(value).trim());
+  if (!match) return false;
+  const whole = match[1] ?? "";
+  const fraction = match[2] ?? "";
+  const exponent = Number(match[3] ?? 0);
+  const digits = whole + fraction;
+  const first = digits.search(/[1-9]/u);
+  const integerDigits = first < 0 ? 0 : Math.max(0, whole.length + exponent - first);
+  return integerDigits <= precision - scale && Math.max(0, fraction.length - exponent) <= scale;
+}
 
 /**
  * The field rules every module uses, defined once so all forms and APIs check the same way.
@@ -20,9 +45,36 @@ const fileRule = (kind: PrivateFileRule["kind"], options: PrivateFileOptions, ma
  *   export const SampleSchema = defineSchema({ code: field.text("Code"), status: field.select(sampleStatusOptions) });
  */
 export const field = {
+  /** A number that fits a MariaDB DECIMAL column. */
+  decimal: (precision: number, scale: number) => {
+    if (
+      !Number.isInteger(precision) ||
+      !Number.isInteger(scale) ||
+      precision < 1 ||
+      precision > 65 ||
+      scale < 0 ||
+      scale > Math.min(precision, 30)
+    )
+      throw new Error("Invalid decimal precision or scale.");
+    return z
+      .union([z.number(), z.string().trim().min(1, "Required")])
+      .refine(
+        (value) => fitsDecimal(value, precision, scale),
+        `Enter a number within decimal(${precision}, ${scale})`,
+      )
+      .transform(Number);
+  },
   /** Optional private image, PDF or image, and ordered private images respectively. */
-  image: (options: PrivateFileOptions = {}) => fileId.nullable().default(null).meta({ privateFile: fileRule("image", options) }),
-  file: (options: PrivateFileOptions = {}) => fileId.nullable().default(null).meta({ privateFile: fileRule("file", options) }),
+  image: (options: PrivateFileOptions = {}) =>
+    fileId
+      .nullable()
+      .default(null)
+      .meta({ privateFile: fileRule("image", options) }),
+  file: (options: PrivateFileOptions = {}) =>
+    fileId
+      .nullable()
+      .default(null)
+      .meta({ privateFile: fileRule("file", options) }),
   images: (options: PrivateFileOptions & { max?: number } = {}) => {
     const rule = fileRule("images", options, options.max ?? 10);
     return z.array(fileId).max(rule.max).default([]).meta({ privateFile: rule });
@@ -55,8 +107,10 @@ export const field = {
   /** Long text, optional. */
   longText: (max = 5000) => z.string().max(max).default(""),
   /** One of a fixed list (keep the list as a const in the contract and reuse it). */
-  select: <const Options extends readonly [string, ...string[]]>(options: Options, message?: string) =>
-    z.enum(options, message === undefined ? undefined : { error: message }),
+  select: <const Options extends readonly [string, ...string[]]>(
+    options: Options,
+    message?: string,
+  ) => z.enum(options, message === undefined ? undefined : { error: message }),
   /** Password: at least 8 characters; blank on edit keeps the old one. Never returned by the API. */
   password: () =>
     z

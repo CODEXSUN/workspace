@@ -7,9 +7,7 @@ test("{{ENTITY_SLUG}} contract accepts a valid record", () => {
   assert.equal({{MODEL_NAME}}Schema.safeParse({{SAMPLE_INPUT}}).success, true);
 });
 
-test("{{ENTITY_SLUG}} contract rejects an empty record", () => {
-  assert.equal({{MODEL_NAME}}Schema.safeParse({}).success, false);
-});
+{{EMPTY_TEST}}
 
 test("{{ENTITY_SLUG}} module has the six permissions", () => {
   assert.deepEqual({{CAMEL}}Module.permissions, {{TEST_PERMISSIONS}});

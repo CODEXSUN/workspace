@@ -372,7 +372,7 @@ export function checkApp(root: string, appSlug: string): number {
           if (seen.has(item.slug)) return;
           seen.add(item.slug);
           for (const field of item.fields ?? []) {
-            if (field.type !== "lines" && field.type !== "ticks") continue;
+            if (!["lines", "ticks", "image", "images", "file"].includes(field.type)) continue;
             const configured = new RegExp(
               '\\bname\\s*:\\s*["\x27]' +
                 field.name +
