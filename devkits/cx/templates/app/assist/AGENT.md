@@ -37,3 +37,10 @@ Follow this pattern only. Never invent another structure, file name, base class 
 
 `pnpm check` (= `pnpm cx check <app>`) fails on any break of rules 1–5. Guide with examples: `devkits/cx/stubs/README.md`.
 UI parts: [SKILLS.md](SKILLS.md) · Standard: mcp/docs/04-standards/coding-standard.md
+
+## Print pages
+
+Export a default component from `web/src/modules/<module>/print.page.tsx` with
+an `id: string` prop. Render it with `PrintLayout` and `PrintSheet` from
+`@codexsun/ui/web`. The signed-in route is `/print/<module>/<id>`.
+Use the shared print components for fields, tables and signatures.

@@ -17,7 +17,18 @@ type Module = {
   routes?: boolean;
   repository?: boolean;
   migrations?: string[];
-  fields?: Array<{ name: string; type: string; optional?: boolean; unique?: boolean; prefix?: string; yearly?: boolean; ref?: string; sample?: string; min?: number; max?: number }>;
+  fields?: Array<{
+    name: string;
+    type: string;
+    optional?: boolean;
+    unique?: boolean;
+    prefix?: string;
+    yearly?: boolean;
+    ref?: string;
+    sample?: string;
+    min?: number;
+    max?: number;
+  }>;
 };
 
 const COMMON = [
@@ -40,28 +51,46 @@ const WEB_IMPORTS = [
   /^\.\.?\//u,
 ];
 
-function sourceFiles(dir: string): string[] {
+function sourceFiles(dir: string, includeCss = false): string[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourceFiles(path);
-    return /\.[cm]?[jt]sx?$/u.test(entry.name) ? [path] : [];
+    if (entry.isDirectory())
+      return entry.name === "node_modules" ? [] : sourceFiles(path, includeCss);
+    return /\.[cm]?[jt]sx?$/u.test(entry.name) || (includeCss && entry.name.endsWith(".css"))
+      ? [path]
+      : [];
   });
 }
 
 /** Match only the tick expression emitted by cx, allowing formatter whitespace. */
 function tickExpressionPattern(module: Module, field: NonNullable<Module["fields"]>[number]) {
   const schema = tickName(module.slug, field.name) + "Schema";
-  const checked = "field.lines(" + schema + (field.min === undefined ? "" : ", { min: " + field.min + " }") + ")" +
+  const checked =
+    "field.lines(" +
+    schema +
+    (field.min === undefined ? "" : ", { min: " + field.min + " }") +
+    ")" +
     (field.max === undefined ? "" : ".max(" + field.max + ")");
-  const prefix = field.name + ': z.union([z.array(z.string()), field.lines(' + schema + ')]).transform((rows) => rows.map((row) => ';
+  const prefix =
+    field.name +
+    ": z.union([z.array(z.string()), field.lines(" +
+    schema +
+    ")]).transform((rows) => rows.map((row) => ";
   const ternary = 'typeof row === "string" ? { code: row } : row';
   const suffix = ")).pipe(" + checked + ")";
-  const pattern = (expression: string) => Array.from(expression.replace(/\s+/gu, ""), (char) =>
-    ("\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char)
-  ).join("\\s*");
-  return new RegExp("\\b(?:" + pattern(prefix + ternary + suffix) + "|" +
-    pattern(prefix + "(" + ternary + ")" + suffix) + ")", "gu");
+  const pattern = (expression: string) =>
+    Array.from(expression.replace(/\s+/gu, ""), (char) =>
+      "\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char,
+    ).join("\\s*");
+  return new RegExp(
+    "\\b(?:" +
+      pattern(prefix + ternary + suffix) +
+      "|" +
+      pattern(prefix + "(" + ternary + ")" + suffix) +
+      ")",
+    "gu",
+  );
 }
 
 export function checkApp(root: string, appSlug: string): number {
@@ -98,17 +127,34 @@ export function checkApp(root: string, appSlug: string): number {
   // Lines are edited through their parent's form and never have their own desk or API.
   const webFiles = sourceFiles(join(appRoot, "web/src"));
   const apiFiles = sourceFiles(join(appRoot, "api/src"));
+  for (const path of sourceFiles(join(appRoot, "web/src"), true)) {
+    scan(path, (line) =>
+      /@page\b|@media\s+print\b|\b(?:210|297)mm\b|\bsize\s*:\s*A4\b/iu.test(line)
+        ? "use PrintLayout and PrintSheet for print styles and A4 sizes"
+        : undefined,
+    );
+    if (path.endsWith("print.page.tsx")) {
+      const source = readFileSync(path, "utf8");
+      if (!/<PrintLayout\b/u.test(source) || !/<PrintSheet\b/u.test(source))
+        add(path, 0, "print pages must use PrintLayout and PrintSheet");
+      scan(path, (line) =>
+        /import\s+.*\.css["']/u.test(line) ? "print pages must use shared print styles" : undefined,
+      );
+    }
+  }
   for (const child of modules.filter((item) => item.lineOf)) {
     const webDir = join(appRoot, "web/src/modules", child.slug);
     if (existsSync(webDir)) add(webDir, 0, "line module cannot have its own web pages");
-    const permission = new RegExp('["\x27]' + child.slug + '\\.[a-z][a-z0-9-]*', "u");
+    const permission = new RegExp('["\x27]' + child.slug + "\\.[a-z][a-z0-9-]*", "u");
     const route = new RegExp('["\x27]/(?:api/)?' + child.slug + '(?:/|["\x27])', "u");
     for (const path of [...webFiles, ...apiFiles])
       scan(path, (line) => {
         if (permission.test(line)) return "line module cannot have its own permissions";
         if (route.test(line)) return "line module cannot have its own menu or routes";
-        if (path === join(appRoot, "web/src/generated/routes.tsx") &&
-            new RegExp('\\bslug\\s*:\\s*["\x27]' + child.slug + '["\x27]', "u").test(line))
+        if (
+          path === join(appRoot, "web/src/generated/routes.tsx") &&
+          new RegExp('\\bslug\\s*:\\s*["\x27]' + child.slug + '["\x27]', "u").test(line)
+        )
           return "line module cannot have its own menu or routes";
         return undefined;
       });
@@ -118,10 +164,14 @@ export function checkApp(root: string, appSlug: string): number {
       if (/<(?:UpsertFormLines|UpsertFormTicks)\b/u.test(line))
         return "use the configured UpsertForm lines or ticks field";
       if (/\btype\s*:\s*["'](?:lines|ticks)["']/u.test(line)) {
-        const owner = modules.find((item) =>
-          !item.lineOf && path === join(appRoot, "web/src/modules", item.slug, "form.page.tsx")
+        const owner = modules.find(
+          (item) =>
+            !item.lineOf && path === join(appRoot, "web/src/modules", item.slug, "form.page.tsx"),
         );
-        if (!owner || !(owner.fields ?? []).some((field) => field.type === "lines" || field.type === "ticks"))
+        if (
+          !owner ||
+          !(owner.fields ?? []).some((field) => field.type === "lines" || field.type === "ticks")
+        )
           return "hand-written lines or ticks editor — use cx fields";
       }
       return undefined;
@@ -215,9 +265,15 @@ export function checkApp(root: string, appSlug: string): number {
     const checkedLines = checkedContract.split(/\r?\n/u);
     // 3. Contract: fields only through field.*; never the common fields.
     scan(contract, (line, index) => {
-      const tickSchema = (module.fields ?? []).some((field) => field.type === "ticks") &&
-        /^\s*export const \w+Schema = z\.object\(\{ code: field\.text\("Code"\) \}\);\s*$/u.test(line);
-      if (!tickSchema && /\bz\.(?!input\b|output\b|infer\b)[A-Za-z]+\(/u.test(checkedLines[index] ?? ""))
+      const tickSchema =
+        (module.fields ?? []).some((field) => field.type === "ticks") &&
+        /^\s*export const \w+Schema = z\.object\(\{ code: field\.text\("Code"\) \}\);\s*$/u.test(
+          line,
+        );
+      if (
+        !tickSchema &&
+        /\bz\.(?!input\b|output\b|infer\b)[A-Za-z]+\(/u.test(checkedLines[index] ?? "")
+      )
         return "contract rule written by hand — use field.*";
       if (new RegExp(`^\\s*(${COMMON.join("|")})\\s*:`, "u").test(line))
         return "common field in contract — it is added for you";
@@ -231,13 +287,15 @@ export function checkApp(root: string, appSlug: string): number {
       ? readFileSync(join(apiDir, `${m}.module.ts`), "utf8")
       : "";
     if (module.lineOf && moduleText) {
-      if (!moduleText.includes('lineOf: "' + module.lineOf + '"') &&
-          !moduleText.includes("lineOf: '" + module.lineOf + "'"))
+      if (
+        !moduleText.includes('lineOf: "' + module.lineOf + '"') &&
+        !moduleText.includes("lineOf: '" + module.lineOf + "'")
+      )
         add(join(apiDir, `${m}.module.ts`), 0, "line module must declare its parent with lineOf");
       scan(join(apiDir, `${m}.module.ts`), (line) =>
         /\b(?:defaults|routes|permissions)\s*:/u.test(line)
           ? "line module cannot define its own permissions or routes"
-          : undefined
+          : undefined,
       );
     }
     for (const field of module.fields ?? []) {
@@ -245,23 +303,57 @@ export function checkApp(root: string, appSlug: string): number {
         if (!contractText.includes(field.name + ": field.boolean()"))
           add(contract, 0, "yes/no field " + field.name + " must use field.boolean()");
         if (!migrationText.includes("column.boolean(" + JSON.stringify(field.name) + ")"))
-          add(join(apiDir, `${m}.migration.ts`), 0, "yes/no field " + field.name + " must use column.boolean()");
+          add(
+            join(apiDir, `${m}.migration.ts`),
+            0,
+            "yes/no field " + field.name + " must use column.boolean()",
+          );
       }
       if (field.type === "ticks" && !validTicks.has(field.name))
-        add(contract, 0, "ticks field " + field.name + " must use the generated field.lines() validation");
+        add(
+          contract,
+          0,
+          "ticks field " + field.name + " must use the generated field.lines() validation",
+        );
       if (field.type === "lines") {
-        const line = contractText.split(/\r?\n/u).find((text) => text.trimStart().startsWith(field.name + ":"));
+        const line = contractText
+          .split(/\r?\n/u)
+          .find((text) => text.trimStart().startsWith(field.name + ":"));
         if (!line?.includes("field.lines("))
           add(contract, 0, field.type + " field " + field.name + " must use field.lines()");
       }
-      if (field.optional && !new RegExp(`\\b${field.name}:\\s*field\\.optional\\(`, "u").test(contractText))
+      if (
+        field.optional &&
+        !new RegExp(`\\b${field.name}:\\s*field\\.optional\\(`, "u").test(contractText)
+      )
         add(contract, 0, `optional field ${field.name} must use field.optional(...)`);
-      if (field.type !== "code" && field.unique && !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(migrationText))
-        add(join(apiDir, `${m}.migration.ts`), 0, `unique field ${field.name} must use a unique column helper`);
+      if (
+        field.type !== "code" &&
+        field.unique &&
+        !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(
+          migrationText,
+        )
+      )
+        add(
+          join(apiDir, `${m}.migration.ts`),
+          0,
+          `unique field ${field.name} must use a unique column helper`,
+        );
       if (field.type === "code") {
-        if (!contractText.includes(`${field.name}: field.code()`)) add(contract, 0, `generated code field ${field.name} must use field.code()`);
-        if (!migrationText.includes(`column.code("${field.name}"`)) add(join(apiDir, `${m}.migration.ts`), 0, `generated code field ${field.name} must use column.code()`);
-        if (!moduleText.includes(`autoCode("${field.name}"`)) add(join(apiDir, `${m}.module.ts`), 0, `generated code field ${field.name} must use autoCode()`);
+        if (!contractText.includes(`${field.name}: field.code()`))
+          add(contract, 0, `generated code field ${field.name} must use field.code()`);
+        if (!migrationText.includes(`column.code("${field.name}"`))
+          add(
+            join(apiDir, `${m}.migration.ts`),
+            0,
+            `generated code field ${field.name} must use column.code()`,
+          );
+        if (!moduleText.includes(`autoCode("${field.name}"`))
+          add(
+            join(apiDir, `${m}.module.ts`),
+            0,
+            `generated code field ${field.name} must use autoCode()`,
+          );
       }
     }
 
@@ -275,15 +367,31 @@ export function checkApp(root: string, appSlug: string): number {
           for (const field of item.fields ?? []) {
             if (field.type !== "lines" && field.type !== "ticks") continue;
             const configured = new RegExp(
-              '\\bname\\s*:\\s*["\x27]' + field.name +
-              '["\x27][^{}]*\\btype\\s*:\\s*["\x27]' + field.type + '["\x27]', "u",
+              '\\bname\\s*:\\s*["\x27]' +
+                field.name +
+                '["\x27][^{}]*\\btype\\s*:\\s*["\x27]' +
+                field.type +
+                '["\x27]',
+              "u",
             ).test(formText);
             if (!configured)
-              add(form, 0, field.type + " field " + field.name + " must use the configured UpsertForm field");
-            const input = new RegExp('<(?:input|select|textarea)\\b[^>]*\\bname\\s*=\\s*["\x27]' + field.name + '["\x27]', "u").exec(formText);
+              add(
+                form,
+                0,
+                field.type + " field " + field.name + " must use the configured UpsertForm field",
+              );
+            const input = new RegExp(
+              '<(?:input|select|textarea)\\b[^>]*\\bname\\s*=\\s*["\x27]' + field.name + '["\x27]',
+              "u",
+            ).exec(formText);
             if (input)
-              add(form, formText.slice(0, input.index).split("\n").length, "hand-written lines or ticks editor — use cx fields");
-            const child = field.type === "lines" && field.sample ? bySlug.get(field.sample) : undefined;
+              add(
+                form,
+                formText.slice(0, input.index).split("\n").length,
+                "hand-written lines or ticks editor — use cx fields",
+              );
+            const child =
+              field.type === "lines" && field.sample ? bySlug.get(field.sample) : undefined;
             if (child) visit(child, seen);
           }
         };

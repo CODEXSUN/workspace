@@ -14,9 +14,11 @@ const authClient = createServerAuthClient();
 // Split by area: a visitor downloads only the public site; desks load when someone opens them.
 const Site = lazy(() => import("./site/site.tsx").then((module) => ({ default: module.Site })));
 const DeskShell = lazy(() => import("./desks/desk-shell.tsx").then((module) => ({ default: module.DeskShell })));
+const PrintRoute = lazy(() => import("./print-route.tsx"));
 
 const desks: Record<string, DeskConfig> = { "/sa": saDesk, "/admin": adminDesk, "/app": userDesk };
 const deskPath = /^\/(app|admin|sa)(\/|$)/;
+const printPath = /^\/print\/[^/]+\/[^/]+$/;
 const login = {
   brandName: brand.name,
   logoSrc: brand.logoSrc,
@@ -34,6 +36,8 @@ export function App() {
         <AuthGate login={login}>
           <GoToDesk />
         </AuthGate>
+      ) : printPath.test(path) ? (
+        <PrintRoute path={path} />
       ) : deskPath.test(path) ? (
         <AuthGate login={login}>
           <DeskRouter path={path} />
@@ -49,7 +53,10 @@ export function App() {
 /** Signed in on /login: go to the user's desk. */
 function GoToDesk() {
   const { user } = useAuth();
-  useEffect(() => navigate(deskPathForRole(user?.role), true), [user?.role]);
+  useEffect(() => {
+    const returnTo = new URLSearchParams(window.location.search).get("returnTo");
+    navigate(returnTo && printPath.test(returnTo) ? returnTo : deskPathForRole(user?.role), true);
+  }, [user?.role]);
   return null;
 }
 

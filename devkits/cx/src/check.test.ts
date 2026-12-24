@@ -13,18 +13,35 @@ function fixture() {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, content);
   };
-  const entities: { slug: string; kind: string; lineOf?: string; fields: { name: string; type: string; sample?: string; ref?: string }[] }[] = [
-    { slug: "request", kind: "module", fields: [{ name: "samples", type: "lines", sample: "sample" }] },
-    { slug: "sample", kind: "module", lineOf: "request", fields: [{ name: "tests", type: "ticks", ref: "lab-tests" }] },
+  const entities: {
+    slug: string;
+    kind: string;
+    lineOf?: string;
+    fields: { name: string; type: string; sample?: string; ref?: string }[];
+  }[] = [
+    {
+      slug: "request",
+      kind: "module",
+      fields: [{ name: "samples", type: "lines", sample: "sample" }],
+    },
+    {
+      slug: "sample",
+      kind: "module",
+      lineOf: "request",
+      fields: [{ name: "tests", type: "ticks", ref: "lab-tests" }],
+    },
     { slug: "lab-tests", kind: "module", fields: [] },
   ];
   const config = () => put("cx.app.json", JSON.stringify({ entities }));
   config();
   for (const entity of entities) {
     const slug = entity.slug;
-    put("shared/" + slug + "/" + slug + ".contract.ts",
-      slug === "request" ? "samples: field.lines(SampleSchema)," :
-      slug === "sample" ? `
+    put(
+      "shared/" + slug + "/" + slug + ".contract.ts",
+      slug === "request"
+        ? "samples: field.lines(SampleSchema),"
+        : slug === "sample"
+          ? `
 export const sampleTestsTicksSchema = z.object({ code: field.text("Code") });
 const SampleSchema = defineSchema({
   tests: z
@@ -32,41 +49,87 @@ const SampleSchema = defineSchema({
     .transform((rows) => rows.map((row) => (typeof row === "string" ? { code: row } : row)))
     .pipe(field.lines(sampleTestsTicksSchema)),
 });
-` : "");
+`
+          : "",
+    );
     for (const part of ["module", "service", "migration", "seed", "test"])
-      put("api/src/modules/" + slug + "/" + slug + "." + part + ".ts",
-        part === "migration" ? "const migration = { down: () => {} };" :
-        part === "module" && slug === "sample" ? 'const options = { lineOf: "request" };' : "");
+      put(
+        "api/src/modules/" + slug + "/" + slug + "." + part + ".ts",
+        part === "migration"
+          ? "const migration = { down: () => {} };"
+          : part === "module" && slug === "sample"
+            ? 'const options = { lineOf: "request" };'
+            : "",
+      );
     if (!entity.lineOf)
       for (const file of ["api.ts", "list.page.tsx", "form.page.tsx"])
-        put("web/src/modules/" + slug + "/" + file,
+        put(
+          "web/src/modules/" + slug + "/" + file,
           slug === "request" && file === "form.page.tsx"
-            ? '{\n  name: "samples",\n  type: "lines",\n  fields: [{\n    name: "tests",\n    type: "ticks"\n  }]\n}' : "");
+            ? '{\n  name: "samples",\n  type: "lines",\n  fields: [{\n    name: "tests",\n    type: "ticks"\n  }]\n}'
+            : "",
+        );
   }
   const check = () => {
     const logs: string[] = [];
     const original = console.log;
-    console.log = (...args: unknown[]) => { logs.push(args.join(" ")); };
-    try { return { count: checkApp(root, "demo"), logs: logs.join("\n") }; }
-    finally { console.log = original; }
+    console.log = (...args: unknown[]) => {
+      logs.push(args.join(" "));
+    };
+    try {
+      return { count: checkApp(root, "demo"), logs: logs.join("\n") };
+    } finally {
+      console.log = original;
+    }
   };
-  return { root, put, entities, config, check, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root,
+    put,
+    entities,
+    config,
+    check,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
 }
+
+test("check requires shared print components and rejects local print styles", () => {
+  const f = fixture();
+  try {
+    f.put("web/src/modules/request/print.page.tsx", "<main>Request</main>");
+    f.put("web/src/print.css", "@media print { @page { size: A4; } }");
+    const result = f.check();
+    assert.match(result.logs, /print pages must use PrintLayout and PrintSheet/u);
+    assert.match(result.logs, /use PrintLayout and PrintSheet for print styles/u);
+    f.put("web/src/modules/request/print.page.tsx", "<PrintLayout><PrintSheet /></PrintLayout>");
+    f.put("web/src/print.css", "");
+    assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
+});
 
 test("check accepts nested lines and standalone tick references", () => {
   const f = fixture();
-  try { assert.equal(f.check().count, 0); }
-  finally { f.cleanup(); }
+  try {
+    assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
 });
 test("check rejects missing references and independent line module access", () => {
   const f = fixture();
   try {
-    f.entities[0]!.fields[0]!.sample = "missing";
+    const field = f.entities[0]?.fields[0];
+    assert.ok(field);
+    field.sample = "missing";
     f.config();
-    f.put("api/src/modules/sample/sample.module.ts", 'const options = { lineOf: "request", defaults: {} };');
+    f.put(
+      "api/src/modules/sample/sample.module.ts",
+      'const options = { lineOf: "request", defaults: {} };',
+    );
     f.put("web/src/generated/routes.tsx", '{ slug: "sample" }');
     f.put("web/src/desks/user/menu.ts", 'const menu = ["/sample", "sample.view"];');
-    f.put("web/src/modules/request/custom.tsx", '<UpsertFormTicks />');
+    f.put("web/src/modules/request/custom.tsx", "<UpsertFormTicks />");
     const result = f.check();
     assert.match(result.logs, /lines must refer/u);
     assert.match(result.logs, /not referenced/u);
@@ -74,34 +137,45 @@ test("check rejects missing references and independent line module access", () =
     assert.match(result.logs, /own menu or routes/u);
     assert.match(result.logs, /own permissions/u);
     assert.match(result.logs, /configured UpsertForm/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test("check rejects hand-written tick configs and missing tick modules", () => {
   const f = fixture();
   try {
-    f.entities[1]!.fields[0]!.ref = "missing";
+    const field = f.entities[1]?.fields[0];
+    assert.ok(field);
+    field.ref = "missing";
     f.config();
     f.put("web/src/modules/request/custom.tsx", 'const field = { type: "ticks" };');
     const result = f.check();
     assert.match(result.logs, /ticks must refer/u);
     assert.match(result.logs, /hand-written lines or ticks/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
 
 test("check rejects altered tick validation even when it contains field.lines", () => {
   const f = fixture();
   try {
-    f.put("shared/sample/sample.contract.ts", `
+    f.put(
+      "shared/sample/sample.contract.ts",
+      `
 export const sampleTestsTicksSchema = z.object({ code: field.text("Code") });
 const SampleSchema = defineSchema({
   tests: z.union([z.array(z.number()), field.lines(sampleTestsTicksSchema)])
     .transform((rows) => rows.map((row) => (typeof row === "string" ? { code: row } : row)))
     .pipe(field.lines(sampleTestsTicksSchema)),
 });
-`);
+`,
+    );
     const result = f.check();
     assert.match(result.logs, /contract rule written by hand/u);
     assert.match(result.logs, /ticks field tests must use the generated/u);
-  } finally { f.cleanup(); }
+  } finally {
+    f.cleanup();
+  }
 });
