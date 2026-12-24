@@ -36,3 +36,25 @@ test("unsupported markers and duplicate modifiers fail clearly", () => {
   assert.throws(() => parseFields("password:password!"), /cannot be unique/u);
   assert.throws(() => parseFields("code:code(lower)"), /Invalid code prefix/u);
 });
+
+test("yes/no aliases, tick references and child lines parse into typed fields", () => {
+  assert.deepEqual(parseFields("approved:yesno,active:bool,tests:ticks(lab-tests),samples:lines(sample,min=1,max=12)"), [
+    { name: "approved", type: "bool", optional: false, unique: false },
+    { name: "active", type: "bool", optional: false, unique: false },
+    { name: "tests", type: "ticks", optional: false, unique: false, ref: "lab-tests" },
+    { name: "samples", type: "lines", optional: false, unique: false, sample: "sample", min: 1, max: 12 },
+  ]);
+  assert.deepEqual(parseFields("samples:lines(sample)")[0], {
+    name: "samples", type: "lines", optional: false, unique: false, sample: "sample",
+  });
+});
+
+test("invalid collection references and bounds fail clearly", () => {
+  for (const input of [
+    "tests:ticks()", "tests:ticks(lab_tests)", "tests:ticks(lab-tests)?",
+    "samples:lines(sample,min=-1)", "samples:lines(sample,min=3,max=2)",
+    "samples:lines(sample,min=1,min=2)", "samples:lines(sample,max=9007199254740992)",
+    "samples:lines(sample,min=1,)", "samples:lines(sample,other=1)",
+    "samples:lines(sample)!", "samples:lines(sample min=1)",
+  ]) assert.throws(() => parseFields(input), input);
+});

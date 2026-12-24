@@ -23,6 +23,7 @@ function parseOptions(args: string[]) {
     desk?: string;
     routes?: boolean;
     repository?: boolean;
+    lineOf?: string;
   } = {
     dryRun: false,
     force: false,
@@ -43,6 +44,10 @@ function parseOptions(args: string[]) {
     else if (arg.startsWith("--prefix=")) options.prefix = arg.slice(9);
     else if (arg === "--table") options.table = args[++index];
     else if (arg === "--desk") options.desk = args[++index];
+    else if (arg === "--line-of") {
+      if (!args[index + 1] || args[index + 1].startsWith("--")) fail("--line-of requires a parent module.");
+      options.lineOf = slug(args[++index]);
+    }
     else if (arg === "--routes") options.routes = true;
     else if (arg === "--repository") options.repository = true;
     else if (arg === "--fields") index += 1;

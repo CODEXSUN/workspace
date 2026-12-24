@@ -23,7 +23,12 @@ export function parseFields(input: string): Field[] {
     const type = match[2] ?? "";
     const modifiers = match[3] ?? "";
     if (new Set(modifiers).size !== modifiers.length) fail(`Field ${name} repeats an optional or unique marker.`);
-    const field: Field = { name, type: type.startsWith("select(") ? "select" : type, optional: modifiers.includes("?"), unique: modifiers.includes("!") };
+    const field: Field = {
+      name,
+      type: type === "yesno" ? "bool" : type.startsWith("select(") ? "select" : type.startsWith("ticks(") ? "ticks" : type.startsWith("lines(") ? "lines" : type,
+      optional: modifiers.includes("?"),
+      unique: modifiers.includes("!"),
+    };
     const code = /^code\((.*)\)$/u.exec(type);
     if (code) {
       const [prefix, ...settings] = (code[1] ?? "").split(",").map((value) => value.trim());
@@ -45,7 +50,29 @@ export function parseFields(input: string): Field[] {
         if (field.yearly && !tokens.some((token) => token === "{yy}" || token === "{yyyy}"))
           fail(`Yearly code pattern for ${name} must include {yy} or {yyyy}.`);
       }
-    } else if (!/^(?:text|email|phone|tel|number|date|textarea|password|select\([^)]*\))$/u.test(type))
+    } else if (type.startsWith("ticks(")) {
+      const match = /^ticks\(([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\)$/u.exec(type);
+      if (!match) fail(`Ticks field ${name} needs one module slug, e.g. ticks(lab-tests).`);
+      field.ref = match[1];
+      if (field.optional || field.unique) fail(`Ticks field ${name} cannot use optional or unique markers.`);
+    } else if (type.startsWith("lines(")) {
+      const match = /^lines\(([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(.*)\)$/u.exec(type);
+      if (!match) fail(`Lines field ${name} needs a module slug, e.g. lines(sample,min=1,max=10).`);
+      field.sample = match[1];
+      const seen = new Set<string>();
+      for (const option of (match[2] ?? "").split(",").slice(1).map((value) => value.trim())) {
+        const setting = /^(min|max)=(\d+)$/u.exec(option);
+        if (!setting || seen.has(setting[1]!)) fail(`Invalid lines option "${option}" for field ${name}.`);
+        seen.add(setting[1]!);
+        const value = Number(setting[2]);
+        if (!Number.isSafeInteger(value)) fail(`Invalid lines bound for field ${name}.`);
+        if (setting[1] === "min") field.min = value;
+        else field.max = value;
+      }
+      if ((match[2] ?? "") && !(match[2] ?? "").startsWith(",")) fail(`Invalid lines options for field ${name}.`);
+      if (field.min !== undefined && field.max !== undefined && field.min > field.max) fail(`Lines field ${name} min cannot exceed max.`);
+      if (field.optional || field.unique) fail(`Lines field ${name} cannot use optional or unique markers.`);
+    } else if (!/^(?:text|email|phone|tel|number|date|textarea|password|bool|yesno|select\([^)]*\))$/u.test(type))
       fail(`Invalid field "${part}". Use name:text, phone:phone? or code(CL,yearly,{prefix}{yy}-{n},start=1001).`);
     if (field.type === "password" && field.unique) fail(`Field ${name}: password cannot be unique because passwords are stored as salted hashes.`);
     if (field.unique && name.length > (field.type === "textarea" ? 48 : 61)) fail(`Unique field ${name} is too long for a database index.`);
@@ -72,6 +99,8 @@ export function fieldValue(field: Field, row: number) {
 }
 
 export function fieldConfig(field: Field) {
+  if (field.type === "bool")
+    return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "switch" },`;
   if (field.type === "code")
     return `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "input", required: false, readOnly: true, helper: "Assigned when saved" },`;
   if (field.type === "select") {
@@ -105,6 +134,13 @@ export function moduleField(field: Field, model: string) {
   const list = `${camel(model)}${pascal(name)}Options`;
   const q = JSON.stringify;
   switch (field.type) {
+    case "bool":
+      return {
+        zod: "field.boolean()",
+        column: `column.boolean(${q(name)})`,
+        sample: (i: number) => String(i % 2 === 1),
+        initial: "false",
+      };
     case "email":
       return {
         zod: wrap("field.email()"),

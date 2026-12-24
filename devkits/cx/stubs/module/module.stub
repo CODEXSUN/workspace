@@ -1,6 +1,9 @@
 import { defineModule{{BEHAVIOUR_IMPORTS}} } from "@codexsun/framework";
-import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema{{TICK_SCHEMA_IMPORTS}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
 import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";{{REPOSITORY_IMPORT}}{{ROUTES_IMPORT}}
+{{MODULE_LINE_IMPORTS}}
+
+{{TICK_MODULES}}
 
 /**
  * {{ENTITY_LABEL}}: what the module is. From this one definition come the routes (/api/{{ENTITY_SLUG}}),
@@ -11,9 +14,9 @@ export const {{CAMEL}}Module = defineModule<{{MODEL_NAME}}>({
   table: "{{TABLE}}",
   label: "{{SINGULAR_LABEL}}",
   desk: "{{DESK}}",
-  defaults: { user: ["view", "create", "update"] },
+{{MODULE_DEFAULTS}}
   schema: {{MODEL_NAME}}Schema,
   searchable: [{{SEARCHABLE}}],
   service: {{COMPONENT_NAME}}Service,{{REPOSITORY_OPTION}}
-  behaviours: [{{BEHAVIOURS}}],{{ROUTES_OPTION}}
+  behaviours: [{{BEHAVIOURS}}],{{ROUTES_OPTION}}{{LINE_OF}}{{MODULE_LINES}}
 });

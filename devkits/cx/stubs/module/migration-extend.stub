@@ -1,4 +1,4 @@
-import { column, extendTable, type Migration } from "@codexsun/framework";{{MIGRATION_IMPORTS}}
+import { column, createTable, dropTable, extendTable, type Migration } from "@codexsun/framework";{{MIGRATION_IMPORTS}}
 
 /**
  * {{TABLE}} is created elsewhere (for example cx_users, by the platform). This module only adds the columns that are
@@ -6,9 +6,13 @@ import { column, extendTable, type Migration } from "@codexsun/framework";{{MIGR
  * For later changes add a new migration; never edit one that has run.
  */
 export const {{CAMEL}}Migration: Migration = {
-  up: (db) =>
-    extendTable(db, "{{TABLE}}", [
+  up: async (db) => {
+    await extendTable(db, "{{TABLE}}", [
 {{COLUMN_SPECS}}
-    ]),
-  down: async () => {},
+    ]);
+    {{TICK_CREATES}}
+  },
+  down: async (db) => {
+    {{TICK_DROPS}}
+  },
 };

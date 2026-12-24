@@ -1,5 +1,7 @@
 import { type BaseRecord, defineSchema, field } from "@codexsun/contracts";
-import type { z } from "zod";
+{{Z_IMPORT}}
+{{CONTRACT_IMPORTS}}
+{{TICK_SCHEMAS}}
 {{OPTION_LISTS}}
 /**
  * {{SINGULAR_LABEL}}: its own fields, defined once here and used by the API, the seed and the web form.
@@ -13,7 +15,9 @@ export const {{MODEL_NAME}}Schema = defineSchema({
 export type {{MODEL_NAME}}Input = z.input<typeof {{MODEL_NAME}}Schema>;
 
 /** What the API returns. Write-only fields (passwords) are never in it. */
-export type {{MODEL_NAME}} = BaseRecord & Omit<z.output<typeof {{MODEL_NAME}}Schema>, "is_active" | {{SECRET_KEYS}}>;
+export type {{MODEL_NAME}} = BaseRecord & Omit<z.output<typeof {{MODEL_NAME}}Schema>, {{PUBLIC_OMIT}}> & {
+{{PUBLIC_FIELDS}}
+};
 
 /** API path of this module. */
 export const {{CAMEL}}Path = "/api/{{ENTITY_SLUG}}";

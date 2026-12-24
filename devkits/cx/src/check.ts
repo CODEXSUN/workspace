@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import { tickName } from "./module-lines.ts";
 
 /**
  * cx check <app>: proves every module still follows the locked pattern (D034/D035). Run it before every commit.
@@ -11,10 +12,12 @@ type Issue = { file: string; line: number; rule: string };
 type Module = {
   slug: string;
   kind?: string;
+  lineOf?: string;
+  desk?: string;
   routes?: boolean;
   repository?: boolean;
   migrations?: string[];
-  fields?: Array<{ name: string; type: string; optional?: boolean; unique?: boolean; prefix?: string; yearly?: boolean }>;
+  fields?: Array<{ name: string; type: string; optional?: boolean; unique?: boolean; prefix?: string; yearly?: boolean; ref?: string; sample?: string; min?: number; max?: number }>;
 };
 
 const COMMON = [
@@ -37,6 +40,30 @@ const WEB_IMPORTS = [
   /^\.\.?\//u,
 ];
 
+function sourceFiles(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) return entry.name === "node_modules" ? [] : sourceFiles(path);
+    return /\.[cm]?[jt]sx?$/u.test(entry.name) ? [path] : [];
+  });
+}
+
+/** Match only the tick expression emitted by cx, allowing formatter whitespace. */
+function tickExpressionPattern(module: Module, field: NonNullable<Module["fields"]>[number]) {
+  const schema = tickName(module.slug, field.name) + "Schema";
+  const checked = "field.lines(" + schema + (field.min === undefined ? "" : ", { min: " + field.min + " }") + ")" +
+    (field.max === undefined ? "" : ".max(" + field.max + ")");
+  const prefix = field.name + ': z.union([z.array(z.string()), field.lines(' + schema + ')]).transform((rows) => rows.map((row) => ';
+  const ternary = 'typeof row === "string" ? { code: row } : row';
+  const suffix = ")).pipe(" + checked + ")";
+  const pattern = (expression: string) => Array.from(expression.replace(/\s+/gu, ""), (char) =>
+    ("\\^$.*+?()[]{}|".includes(char) ? "\\" + char : char)
+  ).join("\\s*");
+  return new RegExp("\\b(?:" + pattern(prefix + ternary + suffix) + "|" +
+    pattern(prefix + "(" + ternary + ")" + suffix) + ")", "gu");
+}
+
 export function checkApp(root: string, appSlug: string): number {
   const appRoot = join(root, "apps", appSlug);
   const configPath = join(appRoot, "cx.app.json");
@@ -44,6 +71,7 @@ export function checkApp(root: string, appSlug: string): number {
   const config = JSON.parse(readFileSync(configPath, "utf8")) as { entities: Module[] };
   const modules = config.entities.filter((item) => item.kind === "module");
   const known = new Set(modules.map((item) => item.slug));
+  const bySlug = new Map(modules.map((item) => [item.slug, item]));
   const manifestPath = join(appRoot, ".cx/generated.json");
   const manifest = existsSync(manifestPath)
     ? (JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, string>)
@@ -55,17 +83,50 @@ export function checkApp(root: string, appSlug: string): number {
     issues.push({ file: rel(path), line, rule });
 
   /** Runs a line rule over a file; lines marked `cx-allow:` are listed instead of failing. */
-  const scan = (path: string, test: (line: string) => string | undefined) => {
+  const scan = (path: string, test: (line: string, index: number) => string | undefined) => {
     if (!existsSync(path)) return;
     readFileSync(path, "utf8")
       .split(/\r?\n/u)
       .forEach((line, index) => {
-        const rule = test(line);
+        const rule = test(line, index);
         if (!rule) return;
         if (line.includes("cx-allow:")) allowed.push({ file: rel(path), line: index + 1, rule });
         else add(path, index + 1, rule);
       });
   };
+
+  // Lines are edited through their parent's form and never have their own desk or API.
+  const webFiles = sourceFiles(join(appRoot, "web/src"));
+  const apiFiles = sourceFiles(join(appRoot, "api/src"));
+  for (const child of modules.filter((item) => item.lineOf)) {
+    const webDir = join(appRoot, "web/src/modules", child.slug);
+    if (existsSync(webDir)) add(webDir, 0, "line module cannot have its own web pages");
+    const permission = new RegExp('["\x27]' + child.slug + '\\.[a-z][a-z0-9-]*', "u");
+    const route = new RegExp('["\x27]/(?:api/)?' + child.slug + '(?:/|["\x27])', "u");
+    for (const path of [...webFiles, ...apiFiles])
+      scan(path, (line) => {
+        if (permission.test(line)) return "line module cannot have its own permissions";
+        if (route.test(line)) return "line module cannot have its own menu or routes";
+        if (path === join(appRoot, "web/src/generated/routes.tsx") &&
+            new RegExp('\\bslug\\s*:\\s*["\x27]' + child.slug + '["\x27]', "u").test(line))
+          return "line module cannot have its own menu or routes";
+        return undefined;
+      });
+  }
+  for (const path of webFiles) {
+    scan(path, (line) => {
+      if (/<(?:UpsertFormLines|UpsertFormTicks)\b/u.test(line))
+        return "use the configured UpsertForm lines or ticks field";
+      if (/\btype\s*:\s*["'](?:lines|ticks)["']/u.test(line)) {
+        const owner = modules.find((item) =>
+          !item.lineOf && path === join(appRoot, "web/src/modules", item.slug, "form.page.tsx")
+        );
+        if (!owner || !(owner.fields ?? []).some((field) => field.type === "lines" || field.type === "ticks"))
+          return "hand-written lines or ticks editor — use cx fields";
+      }
+      return undefined;
+    });
+  }
 
   // 1. Only modules made by cx: every module folder must be in cx.app.json.
   for (const base of ["api/src/modules", "web/src/modules", "shared"]) {
@@ -89,10 +150,41 @@ export function checkApp(root: string, appSlug: string): number {
       ...(module.routes ? [join(apiDir, `${m}.routes.ts`)] : []),
       ...(module.repository ? [join(apiDir, `${m}.repository.ts`)] : []),
       ...later,
-      ...["api.ts", "list.page.tsx", "form.page.tsx"].map((name) =>
+      ...(module.lineOf ? [] : ["api.ts", "list.page.tsx", "form.page.tsx"]).map((name) =>
         join(appRoot, "web/src/modules", m, name),
       ),
     ];
+    if (module.lineOf) {
+      const parent = bySlug.get(module.lineOf);
+      if (!parent || parent === module)
+        add(configPath, 0, `line module ${m} must have an existing, different parent`);
+      else if (!(parent.fields ?? []).some((field) => field.type === "lines" && field.sample === m))
+        add(configPath, 0, `line module ${m} is not referenced by a lines field on ${parent.slug}`);
+      if (module.routes || module.desk)
+        add(configPath, 0, `line module ${m} cannot have its own routes or desk`);
+      const visited = new Set([m]);
+      let ancestor = parent;
+      while (ancestor?.lineOf) {
+        if (visited.has(ancestor.slug)) {
+          add(configPath, 0, `line module ${m} has a parent cycle`);
+          break;
+        }
+        visited.add(ancestor.slug);
+        ancestor = bySlug.get(ancestor.lineOf);
+      }
+    }
+    for (const field of module.fields ?? []) {
+      if (field.type === "lines") {
+        const child = field.sample ? bySlug.get(field.sample) : undefined;
+        if (!child || child.lineOf !== m)
+          add(configPath, 0, `${m}.${field.name}: lines must refer to a module with lineOf ${m}`);
+      }
+      if (field.type === "ticks") {
+        const target = field.ref ? bySlug.get(field.ref) : undefined;
+        if (!target || target.lineOf || target === module)
+          add(configPath, 0, `${m}.${field.name}: ticks must refer to another standalone module`);
+      }
+    }
     for (const path of expected)
       if (!existsSync(path)) add(path, 0, "missing module file — run cx again");
     if (existsSync(apiDir))
@@ -110,23 +202,58 @@ export function checkApp(root: string, appSlug: string): number {
           );
       }
 
+    const contractText = existsSync(contract) ? readFileSync(contract, "utf8") : "";
+    const validTicks = new Set<string>();
+    let checkedContract = contractText;
+    for (const field of module.fields ?? []) {
+      if (field.type !== "ticks") continue;
+      checkedContract = checkedContract.replace(tickExpressionPattern(module, field), (match) => {
+        validTicks.add(field.name);
+        return match.replace(/[^\r\n]/gu, " ");
+      });
+    }
+    const checkedLines = checkedContract.split(/\r?\n/u);
     // 3. Contract: fields only through field.*; never the common fields.
-    scan(contract, (line) => {
-      if (/\bz\.(?!input\b|output\b|infer\b)[A-Za-z]+\(/u.test(line))
+    scan(contract, (line, index) => {
+      const tickSchema = (module.fields ?? []).some((field) => field.type === "ticks") &&
+        /^\s*export const \w+Schema = z\.object\(\{ code: field\.text\("Code"\) \}\);\s*$/u.test(line);
+      if (!tickSchema && /\bz\.(?!input\b|output\b|infer\b)[A-Za-z]+\(/u.test(checkedLines[index] ?? ""))
         return "contract rule written by hand — use field.*";
       if (new RegExp(`^\\s*(${COMMON.join("|")})\\s*:`, "u").test(line))
         return "common field in contract — it is added for you";
       return undefined;
     });
 
-    const contractText = existsSync(contract) ? readFileSync(contract, "utf8") : "";
     const migrationText = existsSync(join(apiDir, `${m}.migration.ts`))
       ? readFileSync(join(apiDir, `${m}.migration.ts`), "utf8")
       : "";
     const moduleText = existsSync(join(apiDir, `${m}.module.ts`))
       ? readFileSync(join(apiDir, `${m}.module.ts`), "utf8")
       : "";
+    if (module.lineOf && moduleText) {
+      if (!moduleText.includes('lineOf: "' + module.lineOf + '"') &&
+          !moduleText.includes("lineOf: '" + module.lineOf + "'"))
+        add(join(apiDir, `${m}.module.ts`), 0, "line module must declare its parent with lineOf");
+      scan(join(apiDir, `${m}.module.ts`), (line) =>
+        /\b(?:defaults|routes|permissions)\s*:/u.test(line)
+          ? "line module cannot define its own permissions or routes"
+          : undefined
+      );
+    }
     for (const field of module.fields ?? []) {
+      if (field.type === "bool") {
+        if (!contractText.includes(field.name + ": field.boolean()"))
+          add(contract, 0, "yes/no field " + field.name + " must use field.boolean()");
+        if (!migrationText.includes("column.boolean(" + JSON.stringify(field.name) + ")"))
+          add(join(apiDir, `${m}.migration.ts`), 0, "yes/no field " + field.name + " must use column.boolean()");
+      }
+      if (field.type === "ticks" && !validTicks.has(field.name))
+        add(contract, 0, "ticks field " + field.name + " must use the generated field.lines() validation");
+      if (field.type === "lines") {
+        const line = contractText.split(/\r?\n/u).find((text) => text.trimStart().startsWith(field.name + ":"));
+        if (!line?.includes("field.lines("))
+          add(contract, 0, field.type + " field " + field.name + " must use field.lines()");
+      }
       if (field.optional && !new RegExp(`\\b${field.name}:\\s*field\\.optional\\(`, "u").test(contractText))
         add(contract, 0, `optional field ${field.name} must use field.optional(...)`);
       if (field.type !== "code" && field.unique && !new RegExp(`column\\.[a-zA-Z]+\\([\\s\\S]*?${field.name}[\\s\\S]*?true\\)`, "u").test(migrationText))
@@ -135,6 +262,32 @@ export function checkApp(root: string, appSlug: string): number {
         if (!contractText.includes(`${field.name}: field.code()`)) add(contract, 0, `generated code field ${field.name} must use field.code()`);
         if (!migrationText.includes(`column.code("${field.name}"`)) add(join(apiDir, `${m}.migration.ts`), 0, `generated code field ${field.name} must use column.code()`);
         if (!moduleText.includes(`autoCode("${field.name}"`)) add(join(apiDir, `${m}.module.ts`), 0, `generated code field ${field.name} must use autoCode()`);
+      }
+    }
+
+    if (!module.lineOf) {
+      const form = join(appRoot, "web/src/modules", m, "form.page.tsx");
+      if (existsSync(form)) {
+        const formText = readFileSync(form, "utf8");
+        const visit = (item: Module, seen: Set<string>) => {
+          if (seen.has(item.slug)) return;
+          seen.add(item.slug);
+          for (const field of item.fields ?? []) {
+            if (field.type !== "lines" && field.type !== "ticks") continue;
+            const configured = new RegExp(
+              '\\bname\\s*:\\s*["\x27]' + field.name +
+              '["\x27][^{}]*\\btype\\s*:\\s*["\x27]' + field.type + '["\x27]', "u",
+            ).test(formText);
+            if (!configured)
+              add(form, 0, field.type + " field " + field.name + " must use the configured UpsertForm field");
+            const input = new RegExp('<(?:input|select|textarea)\\b[^>]*\\bname\\s*=\\s*["\x27]' + field.name + '["\x27]', "u").exec(formText);
+            if (input)
+              add(form, formText.slice(0, input.index).split("\n").length, "hand-written lines or ticks editor — use cx fields");
+            const child = field.type === "lines" && field.sample ? bySlug.get(field.sample) : undefined;
+            if (child) visit(child, seen);
+          }
+        };
+        visit(module, new Set());
       }
     }
 

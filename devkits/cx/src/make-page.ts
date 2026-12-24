@@ -86,7 +86,8 @@ export async function makePage(
 
 /** web/src/generated/routes.tsx: every page (sample data) and module (real API) in the user desk menu. */
 export async function webRoutes(config: AppConfig) {
-  const imports = config.entities
+  const visible = config.entities.filter((item) => !item.lineOf);
+  const imports = visible
     .flatMap((item) => {
       const component = pascal(item.slug);
       const dir = item.kind === "module" ? `../modules/${item.slug}` : `./entities/${item.slug}`;
@@ -96,7 +97,7 @@ export async function webRoutes(config: AppConfig) {
       ];
     })
     .join("\n");
-  const entries = config.entities
+  const entries = visible
     .map(
       (item) =>
         `  { slug: ${JSON.stringify(item.slug)}, label: ${JSON.stringify(item.label)}, singular: ${JSON.stringify(item.singular)}, desk: ${JSON.stringify(item.desk ?? "user")}, ListPage: ${pascal(item.slug)}ListPage, FormPage: ${pascal(item.slug)}FormPage },`,

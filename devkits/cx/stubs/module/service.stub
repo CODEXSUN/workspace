@@ -1,4 +1,5 @@
-import { Service } from "@codexsun/framework";
+import { Service{{SERVICE_IMPORTS}} } from "@codexsun/framework";
+{{SERVICE_CONTRACT_IMPORTS}}
 import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
 
 /**
@@ -11,4 +12,7 @@ import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
  *
  * Hooks: beforeCreate(values, actor) · beforeUpdate(uuid, values, actor) · beforeDelete(uuid, actor) · afterSave(record, actor)
  */
-export class {{COMPONENT_NAME}}Service extends Service<{{MODEL_NAME}}> {}
+export class {{COMPONENT_NAME}}Service extends Service<{{MODEL_NAME}}> {
+{{SERVICE_METHODS}}
+}
+{{SERVICE_HELPERS}}

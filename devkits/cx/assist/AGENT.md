@@ -16,6 +16,11 @@ Run from C:\workspace with `pnpm cx`. Full walkthrough: mcp/docs/05-tools/new-ap
 
 Field modifiers: suffix `?` for nullable/optional and `!` for unique (`email:email?!`). Real modules also support `code(PREFIX)` and `code(PREFIX,yearly)` for read-only automatic identifiers; see [make-module](patterns/make-module.md).
 
+Use `yesno` or `bool` for a switch, `ticks(module)` for selected codes from another module, and
+`lines(module,min=N,max=N)` for ordered child records. Create the parent first, then make each
+child with `--line-of <parent>`. See the [request and samples example](../README.md#parent-forms).
+Run `pnpm cx check <app>` after generating the full tree.
+
 Flags: `--dry-run` (preview), `--force` (refresh template files). Kept on re-run: logos, `web/src/data/quotes.json`, `web/src/generated/routes.tsx`.
 Templates: `templates/app/` (the app) and `templates/page/` (list + form). After a template change, `make app <app> --force` replaces only files still exactly as cx wrote them (tracked in `apps/<app>/.cx/generated.json`); files edited in the app are kept and listed.
 Ports are checked: 1024–65535, not browser-blocked, not reserved (3400, 5000, 5020, 5040, 5500, …), not used by another app (or its port+1).

@@ -9,9 +9,11 @@ import {
   DESKS,
   type DeskKey,
   type EntityConfig,
+  type Field,
   MODULE_STUBS,
 } from "./core/types.ts";
 import { fieldConfig, moduleField, parseFields } from "./fields.ts";
+import { fieldRule, formParts, lineParts, publicHelpers, publicService, responseTree, singularName } from "./module-lines.ts";
 import { webRoutes } from "./make-page.ts";
 
 /** cx make module <app> <m>: a real module (contract, API, table, list, form) and the module registry. */
@@ -45,12 +47,12 @@ export async function moduleRegistry(appRoot: string, appSlug: string, config: A
             ({ name, alias }) =>
               `import { migration as ${alias} } from "./${item.slug}/migrations/${name}.ts";`,
           ),
-          `import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`,
-          `import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`,
+          ...(!item.lineOf ? [`import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`] : []),
+          ...(!item.lineOf ? [`import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`] : []),
         ].join("\n"),
       )
       .join("\n"),
-    MODULE_SEEDS: modules
+    MODULE_SEEDS: modules.filter((item) => !item.lineOf)
       .map(
         (item) =>
           `  "${800 + Number(item.order)}_seed_${snake(appSlug)}_${snake(item.slug)}": ${camel(item.slug)}Seed,`,
@@ -62,7 +64,7 @@ export async function moduleRegistry(appRoot: string, appSlug: string, config: A
         ...later(item).map(({ name, alias }) => `  "${key(item)}_${name}": ${alias},`),
       ])
       .join("\n"),
-    MODULE_LIST: modules.map((item) => `  ${camel(item.slug)}Module,`).join("\n"),
+    MODULE_LIST: modules.filter((item) => !item.lineOf).map((item) => `  ${camel(item.slug)}Module,`).join("\n"),
   });
 }
 
@@ -77,7 +79,9 @@ export async function makeModule(
     desk?: string;
     routes?: boolean;
     repository?: boolean;
+    lineOf?: string;
   },
+  parsedFields?: Field[],
 ) {
   const appSlug = slug(appName);
   const entitySlug = slug(entityName);
@@ -88,7 +92,7 @@ export async function makeModule(
   const config = JSON.parse(await readFile(configPath, "utf8")) as AppConfig & {
     generatedBy?: string;
   };
-  const fields = parseFields(fieldsArg);
+  const fields = parsedFields ?? parseFields(fieldsArg);
   const desk = (options.desk === "app" ? "user" : (options.desk ?? "user")) as DeskKey;
   if (!DESKS.includes(desk)) fail("--desk must be user, admin or sa.");
   if (options.table && !/^[a-z][a-z0-9_]*$/u.test(options.table))
@@ -111,17 +115,40 @@ export async function makeModule(
     fail(
       `${common.map((field) => field.name).join(", ")}: common fields are added by the standard; leave them out of --fields.`,
     );
-  const singular = entitySlug.endsWith("ies")
-    ? `${entitySlug.slice(0, -3)}y`
-    : entitySlug.endsWith("s")
-      ? entitySlug.slice(0, -1)
-      : entitySlug;
+  const priorEntity = config.entities.find((item) => item.slug === entitySlug);
+  const lineOf = options.lineOf ?? priorEntity?.lineOf;
+  if (lineOf) {
+    if (options.routes || options.desk) fail("A line module cannot have routes or a desk.");
+    const parent = config.entities.find((item) => item.slug === lineOf && item.kind === "module");
+    if (!parent || !parent.fields.some((f) => f.type === "lines" && f.sample === entitySlug))
+      fail(`Parent ${lineOf} must declare a lines field referencing ${entitySlug} first.`);
+    if (lineOf === entitySlug) fail("A module cannot be its own parent.");
+  }
+  const childNames = fields.filter((field) => field.type === "lines").map((field) => field.sample!);
+  if (new Set(childNames).size !== childNames.length)
+    fail("Each lines field must reference a different child module.");
+  for (const childName of childNames) {
+    if (childName === entitySlug) fail("A module cannot be its own line.");
+    const child = config.entities.find((item) => item.slug === childName);
+    if (child && child.lineOf !== entitySlug)
+      fail(`Line module ${childName} belongs to another module.`);
+  }
+  for (const field of fields.filter((f) => f.type === "ticks")) {
+    const target = config.entities.find((item) => item.slug === field.ref && item.slug !== entitySlug && item.kind === "module" && !item.lineOf);
+    if (!target) fail(`Ticks field ${field.name} requires a standalone module ${field.ref}.`);
+    if (!target.fields.some((item) => item.name === "code"))
+      fail(`Ticks field ${field.name} requires a code field on ${field.ref}.`);
+  }
+  const singular = singularName(entitySlug);
   const entity: EntityConfig = {
     slug: entitySlug,
     label: title(entitySlug),
     singular: title(singular),
     fields,
     kind: "module",
+    ...(lineOf ? { lineOf } : {}),
+    ...(priorEntity?.order ? { order: priorEntity.order } : {}),
+    ...(priorEntity?.migrations ? { migrations: priorEntity.migrations } : {}),
     ...(options.table ? { table: options.table } : {}),
     ...(desk !== "user" ? { desk } : {}),
   };
@@ -134,7 +161,58 @@ export async function makeModule(
   else config.entities.push(entity);
   config.generatedBy = "cx";
 
-  const mapped = fields.map((field) => ({ field, ...moduleField(field, singular) }));
+  const table = options.table ?? priorEntity?.table ?? snake(entitySlug);
+  if (priorEntity?.table && !options.table) entity.table = priorEntity.table;
+  const lines = lineParts(appSlug, entity, config, table);
+  const form = formParts(entity, config);
+  const response = responseTree(entity, config);
+  const serialize = Object.keys(response as object).length > 0;
+  const mapped = fields.filter((field) => field.type !== "lines" && field.type !== "ticks")
+    .map((field) => ({ field, ...fieldRule(field, singular) }));
+  function sampleTicks(field: Field, row: number): string {
+    const target = config.entities.find((item) => item.slug === field.ref);
+    const code = target?.fields.find((item) => item.name === "code");
+    const count = field.min ?? 0;
+    const values = Array.from({ length: count }, (_, index) => {
+      if (code && code.type !== "code") return fieldRule(code, singularName(target!.slug)).sample(row + index);
+      if (code?.type === "code") {
+        const year = new Date().getFullYear();
+        const n = (code.start ?? 1) + row + index - 1;
+        const prefix = code.prefix ?? "CODE";
+        const value = code.codePattern
+          ? code.codePattern.replaceAll("{prefix}", prefix).replaceAll("{yyyy}", String(year))
+              .replaceAll("{yy}", String(year).slice(-2)).replaceAll("{n}", String(n))
+          : `${prefix}-${code.yearly ? `${year}-` : ""}${String(n).padStart(4, "0")}`;
+        return JSON.stringify(value);
+      }
+      return JSON.stringify(`SAMPLE-${row + index}`);
+    });
+    return `[${values.join(", ")}]`;
+  }
+  function sampleRow(item: EntityConfig, row: number, depth: number): string {
+    if (depth > 8) return "{}";
+    const values = item.fields.map((field) => {
+      if (field.type === "ticks") return `${field.name}: ${sampleTicks(field, row)}`;
+      if (field.type === "lines") {
+        const child = config.entities.find((e) => e.slug === field.sample);
+        const rows = child ? Array.from({ length: Math.max(1, field.min ?? 0) }, (_, index) => sampleRow(child, row + index, depth + 1)) : [];
+        return `${field.name}: [${rows.join(", ")}]`;
+      }
+      return `${field.name}: ${fieldRule(field, singularName(item.slug)).sample(row)}`;
+    });
+    return `{ ${values.join(", ")} }`;
+  }
+  const allMapped = fields.map((field) => {
+    if (field.type === "lines") {
+      const child = config.entities.find((item) => item.slug === field.sample);
+      const sample = (row: number) => child
+        ? `[${Array.from({ length: Math.max(1, field.min ?? 0) }, (_, index) => sampleRow(child, row + index, 0)).join(", ")}]`
+        : "[]";
+      return { field, zod: lines.schema(field), sample, initial: "[]" };
+    }
+    if (field.type === "ticks") return { field, zod: lines.schema(field), sample: (row: number) => sampleTicks(field, row), initial: "[]" };
+    return { field, ...fieldRule(field, singular) };
+  });
   const lists = mapped.flatMap((m) => ("options" in m && m.options ? [m.options] : []));
   const listNames = lists.map((list) => list.name);
   const textish = fields
@@ -154,7 +232,32 @@ export async function makeModule(
     MODEL_NAME: pascal(singular),
     COMPONENT_NAME: pascal(entitySlug),
     CAMEL: camel(entitySlug),
-    TABLE: options.table ?? snake(entitySlug),
+    TABLE: table,
+    CONTRACT_IMPORTS: lines.schemaImports,
+    TICK_SCHEMAS: lines.tickSchemas,
+    TICK_SCHEMA_IMPORTS: lines.tickModuleSchemas.length ? `, ${lines.tickModuleSchemas.join(", ")}` : "",
+    Z_IMPORT: lines.ticks.length ? 'import { z } from "zod";' : 'import type { z } from "zod";',
+    MODULE_LINE_IMPORTS: [lines.moduleImports, lines.ticks.length ? 'import type { BaseRecord } from "@codexsun/contracts";' : ""].filter(Boolean).join("\n"),
+    TICK_MODULES: lines.tickModules,
+    MODULE_LINES: lines.mounts ? `\n  lines: [${lines.mounts}],` : "",
+    LINE_OF: lineOf ? `\n  lineOf: ${JSON.stringify(lineOf)},` : "",
+    MODULE_DEFAULTS: lineOf ? "" : '\n  defaults: { user: ["view", "create", "update"] },',
+    TICK_CREATES: lines.tickCreates,
+    TICK_DROPS: lines.tickDrops,
+    MIGRATION_COLUMNS: [
+      ...(lines.parentTable ? [`    column.parent("parent", ${JSON.stringify(lines.parentTable)}),`] : []),
+      ...mapped.map((m) => `    ${m.column},`),
+    ].join("\n"),
+    FORM_PARTS: form.fields,
+    FORM_TREE: JSON.stringify(form.tree),
+    TICK_REFS: JSON.stringify(form.refs),
+    PUBLIC_OMIT: [...new Set(["is_active", ...secrets.map((f) => f.name), ...lines.children.map((f) => f.name)])].map((name) => JSON.stringify(name)).join(" | "),
+    PUBLIC_FIELDS: lines.children.map((f) => `  ${f.name}: ${f.type === "ticks" ? "string" : pascal(singularName(f.sample!))}[];`).join("\n"),
+    SERVICE_IMPORTS: serialize ? ", type Actor" : "",
+    SERVICE_CONTRACT_IMPORTS: serialize ? 'import type { ListQuery, ListResult, ScrollResult } from "@codexsun/contracts";' : "",
+    SERVICE_HELPERS: serialize ? publicHelpers : "",
+    SERVICE_METHODS: publicService(pascal(singular), response, serialize),
+    TEST_PERMISSIONS: lineOf ? "[]" : `[\n    "${entitySlug}.view",\n    "${entitySlug}.create",\n    "${entitySlug}.update",\n    "${entitySlug}.delete",\n    "${entitySlug}.restore",\n    "${entitySlug}.export",\n  ]`,
     DESK: desk,
     SECRET_KEYS: secrets.length
       ? secrets.map((field) => JSON.stringify(field.name)).join(" | ")
@@ -172,7 +275,7 @@ export async function makeModule(
       ...secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)}, ${!field.optional})`),
       ...fields.filter((field) => field.type === "code").map((field) => `autoCode(${JSON.stringify(field.name)}, ${JSON.stringify(field.prefix)}, ${Boolean(field.yearly)}, ${field.codePattern ? JSON.stringify(field.codePattern) : "undefined"}, ${field.start ?? 1})`),
     ].join(", "),
-    SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
+    SCHEMA_FIELDS: allMapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     OPTION_LISTS: lists.length
       ? `\n${lists.map((list) => `export const ${list.name} = [${list.values.map((v) => JSON.stringify(v)).join(", ")}] as const;`).join("\n")}\n`
       : "",
@@ -182,22 +285,25 @@ export async function makeModule(
     FORM_IMPORTS: listNames.length ? `, ${listNames.join(", ")}` : "",
     TO_OPTIONS_IMPORT: listNames.length ? `import { toOptions } from "@codexsun/contracts";\n` : "",
     SEARCHABLE: textish.join(", "),
-    SAMPLE_INPUT: `{ ${mapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
+    SAMPLE_INPUT: `{ ${allMapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
     SEED_ROWS: [1, 2, 3]
-      .map((i) => `  { ${mapped.map((m) => `${m.field.name}: ${m.sample(i)}`).join(", ")} },`)
+      .map((i) => `  { ${allMapped.map((m) => `${m.field.name}: ${m.sample(i)}`).join(", ")} },`)
       .join("\n"),
-    COLUMN_SPECS: mapped.map((m) => `    ${m.column},`).join("\n"),
+    COLUMN_SPECS: [
+      ...(lines.parentTable ? [`    column.parent("parent", ${JSON.stringify(lines.parentTable)}),`] : []),
+      ...mapped.map((m) => `    ${m.column},`),
+    ].join("\n"),
     LIST_COLUMNS: fields
-      .filter((field) => field.type !== "password")
+      .filter((field) => !["password", "lines", "ticks"].includes(field.type))
       .map(
         (field) =>
-          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => String(record.${field.name} ?? ""),${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
+          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
       )
       .concat(
         `  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`,
       )
       .join("\n"),
-    FORM_FIELDS: fields
+    FORM_FIELDS: fields.filter((field) => field.type !== "lines" && field.type !== "ticks")
       .map((field) => {
         const config =
           field.type === "select"
@@ -209,7 +315,7 @@ export async function makeModule(
       })
       .concat(`{ name: "is_active", label: "Active", type: "switch" },`)
       .join("\n"),
-    INITIAL_VALUES: mapped
+    INITIAL_VALUES: allMapped
       .map((m) => `  ${JSON.stringify(m.field.name)}: ${m.initial},`)
       .concat("  is_active: true,")
       .join("\n"),
@@ -218,6 +324,7 @@ export async function makeModule(
   for (const [name, out] of MODULE_STUBS) {
     // A module on an existing table (e.g. cx_users) owns an "extend" migration: it adds only missing columns.
     const source = name === "migration" && options.table ? "migration-extend" : name;
+    if (lineOf && (name === "web-api" || name === "list-page" || name === "form-page")) continue;
     plan.set(
       join(appRoot, out.replaceAll("<m>", entitySlug)),
       await stub(appRoot, "module", source, values),
@@ -242,6 +349,13 @@ export async function makeModule(
   plan.set(join(appRoot, "web/src/generated/routes.tsx"), await webRoutes(config));
   plan.set(configPath, `${JSON.stringify(config, null, 2)}\n`);
   await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
+  if (lineOf && !options.dryRun) {
+    const parent = config.entities.find((item) => item.slug === lineOf)!;
+    await makeModule(appSlug, parent.slug, "", {
+      dryRun: false, force: true, table: parent.table, desk: parent.desk,
+      routes: parent.routes, repository: parent.repository, lineOf: parent.lineOf,
+    }, parent.fields);
+  }
   if (!options.dryRun)
     console.log(
       `module ${entitySlug}: table ${values.TABLE}${options.table ? " (existing)" : ""}, API /api/${entitySlug} (permissions ${entitySlug}.view …), contract @${appSlug}/shared/${entitySlug}, menu in the ${desk} desk. Restart the server.`,

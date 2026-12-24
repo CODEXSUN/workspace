@@ -12,12 +12,5 @@ test("{{ENTITY_SLUG}} contract rejects an empty record", () => {
 });
 
 test("{{ENTITY_SLUG}} module has the six permissions", () => {
-  assert.deepEqual({{CAMEL}}Module.permissions, [
-    "{{ENTITY_SLUG}}.view",
-    "{{ENTITY_SLUG}}.create",
-    "{{ENTITY_SLUG}}.update",
-    "{{ENTITY_SLUG}}.delete",
-    "{{ENTITY_SLUG}}.restore",
-    "{{ENTITY_SLUG}}.export",
-  ]);
+  assert.deepEqual({{CAMEL}}Module.permissions, {{TEST_PERMISSIONS}});
 });

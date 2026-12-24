@@ -22,6 +22,10 @@ export type Field = {
   yearly?: boolean;
   codePattern?: string;
   start?: number;
+  ref?: string;
+  sample?: string;
+  min?: number;
+  max?: number;
 };
 
 export type DeskKey = "user" | "admin" | "sa";
@@ -32,6 +36,7 @@ export type EntityConfig = {
   singular: string;
   fields: Field[];
   kind?: "page" | "module";
+  lineOf?: string;
   /** Existing table to use instead of <app>_<module> (e.g. cx_users). No migration is made for it. */
   table?: string;
   /** Which desk menu shows it (default user). Who may use it is set by permissions (<module>.view …). */

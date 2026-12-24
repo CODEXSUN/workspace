@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test src/fields.test.ts"
+    "test": "node --test src/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
