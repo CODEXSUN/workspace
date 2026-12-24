@@ -11,6 +11,13 @@ test("field rules check like the standard says", () => {
   assert.equal(field.email().safeParse("not-an-email").success, false);
   assert.equal(field.date().safeParse("2026-12-23").success, true);
   assert.equal(field.date().safeParse("23/12/2026").success, false);
+  const impossibleDate = field.date().safeParse("2027-02-30");
+  assert.equal(impossibleDate.success, false);
+  if (!impossibleDate.success)
+    assert.equal(impossibleDate.error.issues[0]?.message, "Use a real date");
+  assert.equal(field.date().safeParse("2027-13-01").success, false);
+  assert.equal(field.date().safeParse("2028-02-29").success, true);
+  assert.equal(field.date().safeParse("2027-02-29").success, false);
   assert.equal(field.password().safeParse("short").success, false);
   assert.equal(field.password().safeParse("").success, true);
   assert.equal(field.number().parse("12.5"), 12.5);
@@ -30,6 +37,7 @@ test("optional fields accept missing, blank and null values as null", () => {
   assert.equal(optionalEmail.parse("person@example.test"), "person@example.test");
   assert.equal(field.optional(field.number()).parse(""), null);
   assert.equal(field.optional(field.date()).parse(null), null);
+  assert.equal(field.optional(field.date()).safeParse("2027-02-30").success, false);
 });
 
 test("toOptions makes readable labels", () => {

@@ -5,7 +5,12 @@ export type ColumnSpec = [
   string,
   string,
   ((column: ColumnDefinitionBuilder) => ColumnDefinitionBuilder)?,
-  { index?: boolean; unique?: boolean; hash?: boolean }?,
+  {
+    index?: boolean;
+    /** Unique among non-deleted records; deleted rows release their values. */
+    unique?: boolean;
+    hash?: boolean;
+  }?,
 ];
 
 const required = (column: ColumnDefinitionBuilder) => column.notNull();
@@ -18,28 +23,72 @@ const required = (column: ColumnDefinitionBuilder) => column.notNull();
  */
 export const column = {
   /** Short text, required (varchar 190). */
-  text: (name: string, length = 190, optional = false, unique = false): ColumnSpec => [name, `varchar(${length})`, optional ? undefined : required, unique ? { unique: true } : undefined],
+  text: (name: string, length = 190, optional = false, unique = false): ColumnSpec => [
+    name,
+    `varchar(${length})`,
+    optional ? undefined : required,
+    unique ? { unique: true } : undefined,
+  ],
   /** Email, required. */
-  email: (name = "email", optional = false, unique = false): ColumnSpec => [name, "varchar(190)", optional ? undefined : required, unique ? { unique: true } : undefined],
+  email: (name = "email", optional = false, unique = false): ColumnSpec => [
+    name,
+    "varchar(190)",
+    optional ? undefined : required,
+    unique ? { unique: true } : undefined,
+  ],
   /** Phone number, required. */
-  phone: (name = "phone", optional = false, unique = false): ColumnSpec => [name, "varchar(32)", optional ? undefined : required, unique ? { unique: true } : undefined],
+  phone: (name = "phone", optional = false, unique = false): ColumnSpec => [
+    name,
+    "varchar(32)",
+    optional ? undefined : required,
+    unique ? { unique: true } : undefined,
+  ],
   /** Number with 2 decimals (money, quantity), default 0. */
-  number: (name: string, optional = false, unique = false): ColumnSpec => [name, "decimal(15, 2)", optional ? undefined : (c) => c.notNull().defaultTo(0), unique ? { unique: true } : undefined],
+  number: (name: string, optional = false, unique = false): ColumnSpec => [
+    name,
+    "decimal(15, 2)",
+    optional ? undefined : (c) => c.notNull().defaultTo(0),
+    unique ? { unique: true } : undefined,
+  ],
   /** Date (YYYY-MM-DD), required. */
-  date: (name: string, optional = false, unique = false): ColumnSpec => [name, "date", optional ? undefined : required, unique ? { unique: true } : undefined],
+  date: (name: string, optional = false, unique = false): ColumnSpec => [
+    name,
+    "date",
+    optional ? undefined : required,
+    unique ? { unique: true } : undefined,
+  ],
   /** Long text, optional. */
-  longText: (name: string, _optional = true, unique = false): ColumnSpec => [name, "text", undefined, unique ? { unique: true, hash: true } : undefined],
+  longText: (name: string, _optional = true, unique = false): ColumnSpec => [
+    name,
+    "text",
+    undefined,
+    unique ? { unique: true, hash: true } : undefined,
+  ],
   /** One of a fixed list; the first option is the default. */
-  select: (name: string, options: readonly string[], optional = false, unique = false): ColumnSpec => [
+  select: (
+    name: string,
+    options: readonly string[],
+    optional = false,
+    unique = false,
+  ): ColumnSpec => [
     name,
     "varchar(32)",
     optional ? undefined : (c) => c.notNull().defaultTo(options[0] ?? ""),
     unique ? { unique: true } : undefined,
   ],
-  /** Auto-generated code, unique even after a soft-deleted row is removed from normal views. */
-  code: (name: string, optional = false): ColumnSpec => [name, "varchar(64)", optional ? undefined : required, { unique: true }],
+  /** Auto-generated code, unique among non-deleted rows and released after soft delete. */
+  code: (name: string, optional = false): ColumnSpec => [
+    name,
+    "varchar(64)",
+    optional ? undefined : required,
+    { unique: true },
+  ],
   /** Password: stored only as "<name>_hash" (see the hashesPassword behaviour). */
-  password: (name = "password", optional = false): ColumnSpec => [`${name}_hash`, "varchar(255)", optional ? undefined : required],
+  password: (name = "password", optional = false): ColumnSpec => [
+    `${name}_hash`,
+    "varchar(255)",
+    optional ? undefined : required,
+  ],
   /** Yes/no, default no. */
   boolean: (name: string): ColumnSpec => [name, "boolean", (c) => c.notNull().defaultTo(false)],
   /** Link to another record by its public uuid (8). Indexed, so lookups and joins stay fast on big tables. */

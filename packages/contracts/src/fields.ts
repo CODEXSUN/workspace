@@ -15,8 +15,15 @@ export const field = {
   phone: (label = "Phone") => z.string().trim().min(1, `${label} is required`).max(32),
   /** Number (money, quantity); text from a form is turned into a number. */
   number: () => z.coerce.number(),
-  /** Date as YYYY-MM-DD. */
-  date: () => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date"),
+  /** A real calendar date as YYYY-MM-DD. */
+  date: () =>
+    z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/u, "Use a real date")
+      .refine((value) => {
+        const parsed = new Date(`${value}T00:00:00.000Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+      }, "Use a real date"),
   /** Long text, optional. */
   longText: (max = 5000) => z.string().max(max).default(""),
   /** One of a fixed list (keep the list as a const in the contract and reuse it). */
@@ -35,7 +42,10 @@ export const field = {
   reference: (label: string) => z.string().length(8, `Pick a ${label.toLowerCase()}`),
   /** Accept an omitted, blank or null value and store it as SQL NULL. */
   optional: <T extends z.ZodType>(schema: T) =>
-    z.preprocess((value) => (value === undefined || value === "" ? null : value), schema.nullable()),
+    z.preprocess(
+      (value) => (value === undefined || value === "" ? null : value),
+      schema.nullable(),
+    ),
   /** Filled by the framework's atomic sequence counter; clients may omit it on create. */
   code: () => z.string().max(64).default(""),
 };

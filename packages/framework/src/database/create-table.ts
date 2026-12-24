@@ -2,10 +2,11 @@ import type { CreateTableBuilder } from "kysely";
 import type { ColumnSpec } from "./columns.ts";
 import { type MigrationDb, sql } from "./connection.ts";
 import { physicalTable } from "./prefix.ts";
+import { liveUniqueExpression, uniqueLiveColumnName } from "./unique-live.ts";
 
 /**
- * The common columns every table has (fixed standard), in this order:
- * id (internal) · uuid (8, public) · <module columns> · is_active · created_by · updated_by · created_at · updated_at · deleted_at
+ * The common columns every table has (fixed standard):
+ * id (internal) · uuid (8, public) · deleted_at · <module columns> · is_active · created_by · updated_by · created_at · updated_at
  */
 export const COMMON_COLUMNS: ColumnSpec[] = [
   ["is_active", "boolean", (column) => column.notNull().defaultTo(true)],
@@ -35,7 +36,8 @@ export async function createTable(
     .createTable(real)
     .ifNotExists()
     .addColumn("id", "integer", (column) => column.primaryKey().autoIncrement())
-    .addColumn("uuid", "char(8)", (column) => column.notNull().unique()) as unknown as Table;
+    .addColumn("uuid", "char(8)", (column) => column.notNull().unique())
+    .addColumn("deleted_at", "timestamp") as unknown as Table;
   if (typeof columns === "function") table = columns(table);
   else
     for (const [column, type, build, options] of columns) {
@@ -44,9 +46,16 @@ export async function createTable(
         table = table.addColumn(`${column}_unique_digest`, "char(64)", (c) =>
           c.generatedAlwaysAs(sql`sha2(${sql.ref(column)}, 256)`).stored(),
         );
+      if (options?.unique)
+        table = table.addColumn(
+          uniqueLiveColumnName(column),
+          options.hash ? "char(64)" : (type as never),
+          (c) => c.generatedAlwaysAs(liveUniqueExpression(column, options.hash)).stored(),
+        );
     }
   for (const [column, type, build] of COMMON_COLUMNS)
-    table = table.addColumn(column, type as never, build ?? ((c) => c));
+    if (column !== "deleted_at")
+      table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();
   if (Array.isArray(columns)) await addIndexes(db, real, columns);
 }
@@ -64,8 +73,12 @@ export async function addIndexes(
 ): Promise<void> {
   for (const [column, , , options] of columns) {
     if (options?.index || options?.unique) {
-      let index = db.schema.createIndex(options.unique ? `uq_${column}` : `${table}_${column}`).ifNotExists().on(table).column(column);
-      if (options.hash) index = db.schema.createIndex(`uq_${column}`).ifNotExists().on(table).column(`${column}_unique_digest`);
+      const indexedColumn = options.unique ? uniqueLiveColumnName(column) : column;
+      let index = db.schema
+        .createIndex(options.unique ? `uq_${column}` : `${table}_${column}`)
+        .ifNotExists()
+        .on(table)
+        .column(indexedColumn);
       if (options.unique) index = index.unique();
       await index.execute();
     }
