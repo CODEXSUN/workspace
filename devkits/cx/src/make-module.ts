@@ -170,7 +170,7 @@ export async function makeModule(
     REPOSITORY_OPTION: withRepository ? `\n  repository: ${pascal(entitySlug)}Repository,` : "",
     BEHAVIOURS: [
       ...secrets.map((field) => `hashesPassword(${JSON.stringify(field.name)}, ${!field.optional})`),
-      ...fields.filter((field) => field.type === "code").map((field) => `autoCode(${JSON.stringify(field.name)}, ${JSON.stringify(field.prefix)}, ${Boolean(field.yearly)})`),
+      ...fields.filter((field) => field.type === "code").map((field) => `autoCode(${JSON.stringify(field.name)}, ${JSON.stringify(field.prefix)}, ${Boolean(field.yearly)}, ${field.codePattern ? JSON.stringify(field.codePattern) : "undefined"}, ${field.start ?? 1})`),
     ].join(", "),
     SCHEMA_FIELDS: mapped.map((m) => `  ${m.field.name}: ${m.zod},`).join("\n"),
     OPTION_LISTS: lists.length

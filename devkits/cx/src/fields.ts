@@ -24,10 +24,29 @@ export function parseFields(input: string): Field[] {
     const modifiers = match[3] ?? "";
     if (new Set(modifiers).size !== modifiers.length) fail(`Field ${name} repeats an optional or unique marker.`);
     const field: Field = { name, type: type.startsWith("select(") ? "select" : type, optional: modifiers.includes("?"), unique: modifiers.includes("!") };
-    const code = /^code\(([A-Z][A-Z0-9]{0,9})(?:,(yearly))?\)$/u.exec(type);
-    if (code) { field.type = "code"; field.prefix = code[1]; field.yearly = code[2] === "yearly"; field.unique = true; }
-    else if (!/^(?:text|email|phone|tel|number|date|textarea|password|select\([^)]*\))$/u.test(type))
-      fail(`Invalid field "${part}". Use name:text, phone:phone? or code(CL,yearly).`);
+    const code = /^code\((.*)\)$/u.exec(type);
+    if (code) {
+      const [prefix, ...settings] = (code[1] ?? "").split(",").map((value) => value.trim());
+      if (!prefix || !/^[A-Z][A-Z0-9]{0,9}$/u.test(prefix)) fail(`Invalid code prefix in field ${name}.`);
+      field.type = "code"; field.prefix = prefix; field.yearly = false; field.start = 1; field.unique = true;
+      for (const setting of settings) {
+        if (setting === "yearly") field.yearly = true;
+        else if (/^start=\d+$/u.test(setting)) field.start = Number(setting.slice(6));
+        else if (setting.startsWith("{") && !field.codePattern) field.codePattern = setting;
+        else fail(`Invalid code option "${setting}" for field ${name}.`);
+      }
+      const startNumber = field.start ?? 1;
+      if (!Number.isSafeInteger(startNumber) || startNumber < 1) fail(`Code field ${name} start must be a positive integer.`);
+      if (field.codePattern) {
+        const tokens = field.codePattern.match(/\{[^{}]*\}/gu) ?? [];
+        const stripped = field.codePattern.replace(/\{[^{}]*\}/gu, "");
+        if (stripped.includes("{") || stripped.includes("}") || tokens.some((token) => !["{prefix}", "{yy}", "{yyyy}", "{n}"].includes(token)) || tokens.filter((token) => token === "{n}").length !== 1)
+          fail(`Code pattern for ${name} must contain one {n} and only {prefix}, {yy}, or {yyyy} placeholders.`);
+        if (field.yearly && !tokens.some((token) => token === "{yy}" || token === "{yyyy}"))
+          fail(`Yearly code pattern for ${name} must include {yy} or {yyyy}.`);
+      }
+    } else if (!/^(?:text|email|phone|tel|number|date|textarea|password|select\([^)]*\))$/u.test(type))
+      fail(`Invalid field "${part}". Use name:text, phone:phone? or code(CL,yearly,{prefix}{yy}-{n},start=1001).`);
     if (field.type === "password" && field.unique) fail(`Field ${name}: password cannot be unique because passwords are stored as salted hashes.`);
     if (field.unique && name.length > (field.type === "textarea" ? 48 : 61)) fail(`Unique field ${name} is too long for a database index.`);
     if (field.type === "select") {

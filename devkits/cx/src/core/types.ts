@@ -20,6 +20,8 @@ export type Field = {
   unique?: boolean;
   prefix?: string;
   yearly?: boolean;
+  codePattern?: string;
+  start?: number;
 };
 
 export type DeskKey = "user" | "admin" | "sa";

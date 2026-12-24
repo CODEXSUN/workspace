@@ -61,7 +61,7 @@ INITIAL_VALUES.
 
 ## Fields and options (`cx make module <app> <module> --fields "…" [options]`)
 
-Use `?` for an optional field and `!` for a unique field. Markers can combine (`email:email?!`). Blank optional values are accepted by the contract and stored as `NULL`; optional inputs are not required in the generated form. `code(PREFIX)` and `code(PREFIX,yearly)` are generated, read-only, unique codes; for example `code:code(CL)` yields `CL-0001`, and `code:code(CRN,yearly)` yields `CRN-2026-0001`. A shared row-locked `cx_sequences` counter prevents repeats after deletion and under concurrent saves. Passwords cannot be unique because their stored hashes are salted.
+Use `?` for an optional field and `!` for a unique field. Markers can combine (`email:email?!`). Blank optional values are accepted by the contract and stored as `NULL`; optional inputs are not required in the generated form. `code(PREFIX)` and `code(PREFIX,yearly)` are generated, read-only, unique codes; for example `code:code(CL)` yields `CL-0001`, and `code:code(CRN,yearly)` yields `CRN-2026-0001`. A pattern and starting number are supported: `code:code(CRN,yearly,{prefix}{yy}-{n},start=1001)` yields `CRN26-1001`. Patterns support `{prefix}`, `{yy}`, `{yyyy}`, and exactly one `{n}`. A shared row-locked `cx_sequences` counter prevents repeats after deletion and under concurrent saves. Passwords cannot be unique because their stored hashes are salted.
 
 | Option                   | Effect                                                                                                        |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
