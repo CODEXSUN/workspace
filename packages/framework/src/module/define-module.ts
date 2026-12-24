@@ -20,6 +20,8 @@ export type ReferenceDataSet = {
   version: string;
   table: string;
   key: string;
+  /** Optional child rows supplied in the named array on each parent row. */
+  lines?: { table: string; field: "parent_id"; key: string };
   rows: Array<Record<string, unknown> & { managed?: boolean }>;
 };
 
