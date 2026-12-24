@@ -61,7 +61,7 @@ export {
   type ReferenceDataSet,
 } from "./module/define-module.ts";
 export { Repository } from "./module/repository.ts";
-export { Service, type ServiceDeps } from "./module/service.ts";
+export { isVersionConflict, Service, type ServiceDeps } from "./module/service.ts";
 // Security and server start.
 export { hashPassword, verifyPassword } from "./security/passwords.ts";
 export { appRoot, type StartServerOptions, startServer } from "./server.ts";
