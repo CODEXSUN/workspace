@@ -22,6 +22,7 @@ const worktreeRoot = join(root, "worktree");
 const BASE = [".", "packages/ui", "cxserver"];
 const STACKS = {
   ecommerce: ["apps/ecommerce"],
+  billing: ["apps/billing"],
   cxserver: [], texlabs: ["apps/texlabs"], tconnect: ["apps/tconnect", "devkits/uiux"], coditz: ["devkits/coditz"],
 };
 const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
