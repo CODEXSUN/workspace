@@ -7,10 +7,7 @@ Changes:
 - Docs text for the UI pattern doc: “UI-505 OverviewTop is an app agnostic block. The app supplies the user's name, one subtitle line, and up to four nullable counters; it loads no data. Waiting is amber; Stuck is neutral at zero and red above zero; Working/Done are green. Desktop counters share one row, phone counters use two columns. Links/buttons keep accessible count+label names.”
 - Per task instructions, the mcp docs themselves were not edited.
 
-Commit:
-- Root/CX: `0151474` Use shared OverviewTop in app template; `82a7490` sync main.
-- UI: `ad33b29` Add shared OverviewTop block; `ccefff2` sync main.
-- UIUX: `f8ef49b` Show OverviewTop in UI gallery.
+Commit: `80a8897` report; root/CX `0151474` and sync `82a7490`; UI `ad33b29` and sync `ccefff2`; UIUX `f8ef49b`.
 - All changes are committed in `worktree/shared-overview`; no push or merge to main.
 
 Checks:
