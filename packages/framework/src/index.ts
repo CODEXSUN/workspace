@@ -58,6 +58,8 @@ export {
   type Desk,
   connectModuleReferences,
   defineModule,
+  lookupReference,
+  type ModuleReference,
   type ModuleDefinition,
   type ModuleLine,
   type ModuleOptions,

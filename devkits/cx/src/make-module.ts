@@ -285,13 +285,24 @@ export async function makeModule(
   const textish = fields
     .filter((field) => ["text", "email", "phone", "tel", "code"].includes(field.type))
     .map((field) => JSON.stringify(field.name));
-  const references = fields.filter((field) => field.type === "ref").map((field) => {
-    const target = config.entities.find((item) => item.slug === field.ref)!;
-    const targetTable = target.table ?? target.slug;
-    const titleField = target.fields.find((item) => item.name === "name") ?? target.fields.find((item) => ["text", "code", "email"].includes(item.type));
-    if (!titleField) fail(`Reference target ${target.slug} needs a text, code or email field for its title.`);
-    return `{ field: ${JSON.stringify(field.name)}, table: ${JSON.stringify(targetTable)}, label: ${JSON.stringify(target.singular)}, target: ${JSON.stringify(target.slug)}, title: ${JSON.stringify(titleField.name)} }`;
-  });
+  function referenceDefinitions(item: EntityConfig, prefix = "", seen = new Set<string>()): string[] {
+    if (seen.has(item.slug)) return [];
+    const next = new Set(seen).add(item.slug);
+    return item.fields.flatMap((field) => {
+      if (field.type === "ref") {
+        const target = config.entities.find((entry) => entry.slug === field.ref)!;
+        const titleField = target.fields.find((entry) => entry.name === "name") ?? target.fields.find((entry) => ["text", "code", "email"].includes(entry.type));
+        if (!titleField) fail(`Reference target ${target.slug} needs a text, code or email field for its title.`);
+        return [`{ field: ${JSON.stringify(prefix + field.name)}, table: ${JSON.stringify(target.table ?? target.slug)}, label: ${JSON.stringify(target.singular)}, target: ${JSON.stringify(target.slug)}, title: ${JSON.stringify(titleField.name)} }`];
+      }
+      if (field.type === "lines") {
+        const child = config.entities.find((entry) => entry.slug === field.sample);
+        return child ? referenceDefinitions(child, `${prefix}${field.name}.`, next) : [];
+      }
+      return [];
+    });
+  }
+  const references = referenceDefinitions(entity);
   const behaviourImports = [
     ...(secrets.length ? ["hashesPassword"] : []),
     ...(fields.some((field) => field.type === "code") ? ["autoCode"] : []),
@@ -338,9 +349,11 @@ export async function makeModule(
     ].join("\n"),
     FORM_TREE: JSON.stringify(form.tree),
     TICK_REFS: JSON.stringify(form.refs),
-    REF_LOOKUP_DECL: fields.some((field) => field.type === "ref") ? `\nconst referenceFields: readonly { field: string }[] = ${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => ({ field: field.name })))};` : "",
-    REF_LOOKUP_SETUP: fields.some((field) => field.type === "ref") ? `\n  const [refOptions, setRefOptions] = useState<Record<string, { value: string; label: string }[]>>({});` : "",
-    REF_LOOKUP_EFFECT: fields.some((field) => field.type === "ref") ? `  useEffect(() => {\n    let cancelled = false;\n    void Promise.all(referenceFields.map(async ({ field }) => [field, await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${field}\`)] as const)).then((entries) => { if (!cancelled) setRefOptions(Object.fromEntries(entries)); }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load references."); });\n    return () => { cancelled = true; };\n  }, []);` : "",
+    REF_LOOKUP_DECL: form.referenceFields.length ? `\nconst referenceFields: readonly { field: string; name: string }[] = ${JSON.stringify(form.referenceFields)};` : "",
+    REF_LOOKUP_HELPERS: form.referenceFields.length ? `\nfunction idsAtPath(value: unknown, parts: string[]): string[] {\n  if (Array.isArray(value)) return value.flatMap((item) => idsAtPath(item, parts));\n  if (!parts.length) return typeof value === "string" && /^[a-z0-9]{8}$/iu.test(value) ? [value] : [];\n  if (!value || typeof value !== "object") return [];\n  const [head, ...rest] = parts;\n  return head && Object.hasOwn(value, head) ? idsAtPath((value as Record<string, unknown>)[head], rest) : [];\n}\nfunction mergeReferenceOptions(current: readonly { value: string; label: string }[], next: readonly { value: string; label: string }[]) {\n  return [...new Map([...current, ...next].map((option) => [option.value, option])).values()];\n}` : "",
+    REF_LOAD_SELECTED: form.referenceFields.length ? `\n        void Promise.all(referenceFields.map(async ({ field }) => {\n          const ids = [...new Set(idsAtPath(record, field.split(".")))];\n          if (!ids.length) return [field, []] as const;\n          const options = await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${encodeURIComponent(field)}?ids=\${ids.join(",")}\`);\n          return [field, options] as const;\n        })).then((entries) => setRefOptions((current) => Object.fromEntries(entries.map(([field, options]) => [field, mergeReferenceOptions(current[field] ?? [], options)])))).catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load current references."));` : "",
+    REF_LOOKUP_SETUP: form.referenceFields.length ? `\n  const [refOptions, setRefOptions] = useState<Record<string, { value: string; label: string }[]>>({});\n  const lookupTimers = useRef<Record<string, number>>({});\n  const lookupVersions = useRef<Record<string, number>>({});\n  const searchReference = (field: string, search: string) => {\n    window.clearTimeout(lookupTimers.current[field]);\n    const version = (lookupVersions.current[field] ?? 0) + 1;\n    lookupVersions.current[field] = version;\n    lookupTimers.current[field] = window.setTimeout(() => {\n      const query = new URLSearchParams({ search });\n      void request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${encodeURIComponent(field)}?\${query}\`).then((options) => {\n        if (lookupVersions.current[field] === version) setRefOptions((current) => ({ ...current, [field]: mergeReferenceOptions(current[field] ?? [], options) }));\n      }).catch((cause) => { if (lookupVersions.current[field] === version) setError(cause instanceof Error ? cause.message : "Could not load references."); });\n    }, 180);\n  };` : "",
+    REF_LOOKUP_EFFECT: "",
     PUBLIC_OMIT: [
       ...new Set([
         "is_active",
@@ -460,16 +473,18 @@ export async function makeModule(
       .filter((field) => !["password", "lines", "ticks"].includes(field.type))
       .map(
         (field) =>
-          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : field.type === "ref" ? `referenceLabels[${JSON.stringify(field.name)}]?.get(record.${field.name}) ?? String(record.${field.name} ?? "")` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
+          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : field.type === "ref" ? `referenceLabels[${JSON.stringify(field.name)}] === "NO_ACCESS" ? "No access" : referenceLabels[${JSON.stringify(field.name)}]?.[String(record.${field.name} ?? "")] ?? "Not found"` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
       )
       .concat(
         `  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`,
       )
       .join("\n"),
+    LIST_COLUMNS_TOP: fields.some((field) => field.type === "ref") ? "" : `const columns: EntityListColumn<${pascal(singular)}>[] = [\n${fields.filter((field) => !["password", "lines", "ticks"].includes(field.type)).map((field) => `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`).concat(`  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`).join("\n")}\n];`,
+    LIST_COLUMNS_INNER: fields.some((field) => field.type === "ref") ? `  const columns: EntityListColumn<${pascal(singular)}>[] = [\n${fields.filter((field) => !["password", "lines", "ticks"].includes(field.type)).map((field) => `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : field.type === "ref" ? `referenceLabels[${JSON.stringify(field.name)}] === "NO_ACCESS" ? "No access" : referenceLabels[${JSON.stringify(field.name)}]?.[String(record.${field.name} ?? "")] ?? "Not found"` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`).concat(`  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`).join("\n")}\n  ];` : "",
     REFERENCE_REQUEST_IMPORT: fields.some((field) => field.type === "ref") ? 'import { request } from "@codexsun/contracts";\n' : "",
-    REFERENCE_LABELS: fields.some((field) => field.type === "ref") ? `\nconst referenceLabels: Record<string, Map<string, string>> = {};` : "",
-    REFERENCE_SETUP: fields.some((field) => field.type === "ref") ? `  const [, setReferenceRevision] = useState(0);` : "",
-    REFERENCE_LOAD: fields.some((field) => field.type === "ref") ? `\n      for (const field of ${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}) {\n        const options = await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${field}\`);\n        referenceLabels[field] = new Map(options.map((option) => [option.value, option.label]));\n      }\n      setReferenceRevision((value) => value + 1);` : "",
+    REFERENCE_LABELS: "",
+    REFERENCE_SETUP: fields.some((field) => field.type === "ref") ? `\n  const [referenceLabels, setReferenceLabels] = useState<Record<string, Record<string, string> | "NO_ACCESS">>({});` : "",
+    REFERENCE_LOAD: fields.some((field) => field.type === "ref") ? `\n      const pageRows = (await ${camel(entitySlug)}Api.list({ per_page: 200 })).items;\n      setRows(pageRows);\n      const names = await Promise.all(${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}.map(async (field) => {\n        const ids = [...new Set(pageRows.map((record) => String(record[field as keyof ${pascal(singular)}] ?? "")).filter(Boolean))];\n        if (!ids.length) return [field, {}] as const;\n        try {\n          const options = await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${encodeURIComponent(field)}?ids=\${ids.join(",")}\`);\n          return [field, Object.fromEntries(options.map((option) => [option.value, option.label]))] as const;\n        } catch (cause) {\n          if (cause && typeof cause === "object" && "status" in cause && cause.status === 403) return [field, "NO_ACCESS"] as const;\n          throw cause;\n        }\n      }));\n      setReferenceLabels(Object.fromEntries(names));` : `setRows((await ${camel(entitySlug)}Api.list({ per_page: 500 })).items);`,
     FORM_FIELDS: fields
       .filter((field) => field.type !== "lines" && field.type !== "ticks")
       .map((field) => {

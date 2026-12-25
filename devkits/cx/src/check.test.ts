@@ -217,6 +217,20 @@ test("check reports a ref field with a missing target module", () => {
   }
 });
 
+test("check tells older ref pages to regenerate", () => {
+  const f = fixture();
+  try {
+    f.entities.push({ slug: "shops", kind: "module", fields: [{ name: "name", type: "text" }] });
+    f.entities[0]?.fields.push({ name: "shop_id", type: "ref", ref: "shops" });
+    f.config();
+    const result = f.check();
+    assert.match(result.logs, /ref lookup page is outdated; rerun cx make module/u);
+    assert.match(result.logs, /ref list page is outdated; rerun cx make module/u);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check rejects hand-written tick configs and missing tick modules", () => {
   const f = fixture();
   try {
