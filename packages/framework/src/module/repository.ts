@@ -49,6 +49,17 @@ const duplicateLabel = (error: unknown) => {
   const key = duplicateColumn(error);
   return labelForColumn(key);
 };
+const duplicateMessage = (error: unknown) => {
+  const key = duplicateColumn(error);
+  const match = key?.match(/^([a-z0-9_]+)_in_([a-z0-9_]+)$/u);
+  if (!match) {
+    const label = labelForColumn(key);
+    return label ? `This ${label} is already used.` : "A record with the same value already exists.";
+  }
+  const field = (match[1] ?? "value").replaceAll("_", " ");
+  const parent = (match[2] ?? "parent").replaceAll("_", " ");
+  return `This ${field} is already used in this ${parent}.`;
+};
 
 /**
  * Data access for one table: paging, search, sort, active filter, soft delete and restore.
@@ -208,14 +219,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       } catch (error) {
         if (isUuidClash(error)) continue; // very rare: make a new code and try again
         if (isDuplicate(error)) {
-          const label = duplicateLabel(error);
-          throw new HttpError(
-            409,
-            "conflict",
-            label
-              ? `This ${label} is already used.`
-              : "A record with the same value already exists.",
-          );
+          throw new HttpError(409, "conflict", duplicateMessage(error));
         }
         throw error;
       }
@@ -234,12 +238,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       return Number(result.numUpdatedRows) ? this.find(uuid) : undefined;
     } catch (error) {
       if (isDuplicate(error)) {
-        const label = duplicateLabel(error);
-        throw new HttpError(
-          409,
-          "conflict",
-          label ? `This ${label} is already used.` : "A record with the same value already exists.",
-        );
+        throw new HttpError(409, "conflict", duplicateMessage(error));
       }
       throw error;
     }

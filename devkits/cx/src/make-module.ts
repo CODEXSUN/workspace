@@ -48,6 +48,8 @@ export async function moduleRegistry(appRoot: string, appSlug: string, config: A
       alias: `${camel(item.slug)}Migration${name.slice(0, 3)}`,
     }));
   return stub(appRoot, "module", "registry", {
+    REFERENCE_REGISTRY_IMPORT: modules.some((item) => item.fields.some((field) => field.type === "ref")) ? '\nimport { connectModuleReferences } from "@codexsun/framework";' : "",
+    REFERENCE_REGISTRY_SETUP: modules.some((item) => item.fields.some((field) => field.type === "ref")) ? "\nconnectModuleReferences(appModules);" : "",
     MODULE_IMPORTS: modules
       .map((item) =>
         [
@@ -99,6 +101,7 @@ export async function makeModule(
     lineOf?: string;
     tabs?: string;
     columns?: 1 | 2;
+    unique?: string[];
   },
   parsedFields?: Field[],
 ) {
@@ -112,6 +115,11 @@ export async function makeModule(
     generatedBy?: string;
   };
   const fields = parsedFields ?? parseFields(fieldsArg);
+  const compositeUnique = (options.unique ?? []).map((value) => value.split("+").map((name) => name.trim()));
+  for (const names of compositeUnique) {
+    if (names.length < 2 || names.some((name) => !fields.some((field) => field.name === name)) || new Set(names).size !== names.length)
+      fail(`Invalid --unique "${names.join("+")}"; use two or more field names from this module.`);
+  }
   const desk = (options.desk === "app" ? "user" : (options.desk ?? "user")) as DeskKey;
   if (!DESKS.includes(desk)) fail("--desk must be user, admin or sa.");
   if (options.table && !/^[a-z][a-z0-9_]*$/u.test(options.table))
@@ -175,6 +183,10 @@ export async function makeModule(
     if (!target) fail(`Ticks field ${field.name} requires a standalone module ${field.ref}.`);
     if (!target.fields.some((item) => item.name === "code"))
       fail(`Ticks field ${field.name} requires a code field on ${field.ref}.`);
+  }
+  for (const field of fields.filter((f) => f.type === "ref")) {
+    const target = config.entities.find((item) => item.slug === field.ref && item.kind === "module" && !item.lineOf);
+    if (!target) fail(`Reference field ${field.name} requires a standalone module ${field.ref}.`);
   }
   const singular = singularName(entitySlug);
   const entity: EntityConfig = {
@@ -273,6 +285,13 @@ export async function makeModule(
   const textish = fields
     .filter((field) => ["text", "email", "phone", "tel", "code"].includes(field.type))
     .map((field) => JSON.stringify(field.name));
+  const references = fields.filter((field) => field.type === "ref").map((field) => {
+    const target = config.entities.find((item) => item.slug === field.ref)!;
+    const targetTable = target.table ?? target.slug;
+    const titleField = target.fields.find((item) => item.name === "name") ?? target.fields.find((item) => ["text", "code", "email"].includes(item.type));
+    if (!titleField) fail(`Reference target ${target.slug} needs a text, code or email field for its title.`);
+    return `{ field: ${JSON.stringify(field.name)}, table: ${JSON.stringify(targetTable)}, label: ${JSON.stringify(target.singular)}, target: ${JSON.stringify(target.slug)}, title: ${JSON.stringify(titleField.name)} }`;
+  });
   const behaviourImports = [
     ...(secrets.length ? ["hashesPassword"] : []),
     ...(fields.some((field) => field.type === "code") ? ["autoCode"] : []),
@@ -319,6 +338,9 @@ export async function makeModule(
     ].join("\n"),
     FORM_TREE: JSON.stringify(form.tree),
     TICK_REFS: JSON.stringify(form.refs),
+    REF_LOOKUP_DECL: fields.some((field) => field.type === "ref") ? `\nconst referenceFields: readonly { field: string }[] = ${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => ({ field: field.name })))};` : "",
+    REF_LOOKUP_SETUP: fields.some((field) => field.type === "ref") ? `\n  const [refOptions, setRefOptions] = useState<Record<string, { value: string; label: string }[]>>({});` : "",
+    REF_LOOKUP_EFFECT: fields.some((field) => field.type === "ref") ? `  useEffect(() => {\n    let cancelled = false;\n    void Promise.all(referenceFields.map(async ({ field }) => [field, await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${field}\`)] as const)).then((entries) => { if (!cancelled) setRefOptions(Object.fromEntries(entries)); }).catch((cause) => { if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load references."); });\n    return () => { cancelled = true; };\n  }, []);` : "",
     PUBLIC_OMIT: [
       ...new Set([
         "is_active",
@@ -402,6 +424,7 @@ export async function makeModule(
     FORM_IMPORTS: listNames.length ? `, ${listNames.join(", ")}` : "",
     TO_OPTIONS_IMPORT: listNames.length ? `import { toOptions } from "@codexsun/contracts";\n` : "",
     SEARCHABLE: textish.join(", "),
+    REFERENCES: references.length ? `\n  references: [${references.join(", ")}],` : "",
     SAMPLE_INPUT: `{ ${allMapped.map((m) => `${m.field.name}: ${m.sample(1)}`).join(", ")} }`,
     EMPTY_TEST: fields.some(
       (field) =>
@@ -426,21 +449,33 @@ export async function makeModule(
         : []),
       ...mapped.map((m) => `    ${m.column},`),
     ].join("\n"),
+    COMPOSITE_UNIQUES: compositeUnique.length ? "\n" + compositeUnique.map((names, index) => {
+      const parent = names.find((name) => fields.some((field) => field.name === name && field.type === "ref"));
+      const value = names.find((name) => name !== parent);
+      const indexName = parent && value ? `uq_${value}_in_${parent.replace(/_id$/u, "")}` : `uq_${table}_${index + 1}`;
+      return `    await addUniqueIndex(db, ${JSON.stringify(table)}, ${JSON.stringify(indexName)}, [${names.map((name) => JSON.stringify(name)).join(", ")}]);`;
+    }).join("\n") : "",
+    UNIQUE_IMPORT: compositeUnique.length ? "addUniqueIndex, " : "",
     LIST_COLUMNS: fields
       .filter((field) => !["password", "lines", "ticks"].includes(field.type))
       .map(
         (field) =>
-          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
+          `  { id: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, value: (record) => ${field.type === "bool" ? `record.${field.name} ? "Yes" : "No"` : field.type === "ref" ? `referenceLabels[${JSON.stringify(field.name)}]?.get(record.${field.name}) ?? String(record.${field.name} ?? "")` : `String(record.${field.name} ?? "")`},${field.name === "status" ? ' render: (record) => <span className="inline-flex rounded-full border px-2 py-0.5 text-xs capitalize">{record.status}</span>,' : ""} },`,
       )
       .concat(
         `  { id: "is_active", label: "Active", value: (record) => (record.is_active ? "Yes" : "No") },`,
       )
       .join("\n"),
+    REFERENCE_REQUEST_IMPORT: fields.some((field) => field.type === "ref") ? 'import { request } from "@codexsun/contracts";\n' : "",
+    REFERENCE_LABELS: fields.some((field) => field.type === "ref") ? `\nconst referenceLabels: Record<string, Map<string, string>> = {};` : "",
+    REFERENCE_SETUP: fields.some((field) => field.type === "ref") ? `  const [, setReferenceRevision] = useState(0);` : "",
+    REFERENCE_LOAD: fields.some((field) => field.type === "ref") ? `\n      for (const field of ${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}) {\n        const options = await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${field}\`);\n        referenceLabels[field] = new Map(options.map((option) => [option.value, option.label]));\n      }\n      setReferenceRevision((value) => value + 1);` : "",
     FORM_FIELDS: fields
       .filter((field) => field.type !== "lines" && field.type !== "ticks")
       .map((field) => {
-        const config =
-          field.type === "select"
+        const config = field.type === "ref"
+          ? `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "autocomplete", required: ${!field.optional}, options: refOptions[${JSON.stringify(field.name)}] ?? [] },`
+          : field.type === "select"
             ? `{ name: ${JSON.stringify(field.name)}, label: ${JSON.stringify(title(field.name))}, type: "select", required: ${!field.optional}, options: toOptions(${camel(singular)}${pascal(field.name)}Options) },`
             : fieldConfig(field);
         return field.type === "textarea" || (field.type === "password" && !field.optional)

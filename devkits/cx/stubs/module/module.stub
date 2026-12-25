@@ -18,5 +18,5 @@ export const {{CAMEL}}Module = defineModule<{{MODEL_NAME}}>({
   schema: {{MODEL_NAME}}Schema,
   searchable: [{{SEARCHABLE}}],
   service: {{COMPONENT_NAME}}Service,{{REPOSITORY_OPTION}}
-  behaviours: [{{BEHAVIOURS}}],{{ROUTES_OPTION}}{{LINE_OF}}{{MODULE_LINES}}
+  behaviours: [{{BEHAVIOURS}}],{{ROUTES_OPTION}}{{REFERENCES}}{{LINE_OF}}{{MODULE_LINES}}
 });

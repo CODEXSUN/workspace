@@ -3,6 +3,7 @@ import type { Actor, IService } from "../contracts/index.ts";
 import { HttpError } from "../http/errors.ts";
 import { prepareRestoredFiles, syncPrivateFiles } from "../files/attach.ts";
 import { ServiceBase } from "./service-base.ts";
+import { physicalTable } from "../database/prefix.ts";
 
 export type { ServiceDeps } from "./service-base.ts";
 type Values = Record<string, unknown>;
@@ -11,6 +12,24 @@ type Values = Record<string, unknown>;
 const NOT_RESTORED = new Set(["uuid", "created_by", "updated_by", "created_at", "updated_at"]);
 
 export class Service<T extends BaseRecord> extends ServiceBase<T> implements IService<T> {
+  private async validateReferences(values: Values, previous?: Values, db: import("../database/connection.ts").MigrationDb = this.db) {
+    for (const reference of this.deps.references ?? []) {
+      if (!Object.hasOwn(values, reference.field)) continue;
+      const uuid = values[reference.field];
+      if (uuid == null || uuid === "") continue;
+      const target = await db.selectFrom(physicalTable(reference.table)).select(["uuid", "deleted_at", "is_active"]).where("uuid", "=", String(uuid)).forUpdate().executeTakeFirst();
+      if (!target || target.deleted_at) throw new HttpError(422, "invalid", `Choose an existing ${reference.label} for ${reference.field}.`);
+      if ((target.is_active === false || target.is_active === 0) && previous?.[reference.field] !== uuid)
+        throw new HttpError(422, "invalid", `Choose an active ${reference.label} for ${reference.field}.`);
+    }
+  }
+  private async ensureNotReferenced(uuid: string, db: import("../database/connection.ts").MigrationDb) {
+    for (const reference of this.deps.incomingReferences ?? []) {
+      const result = await db.selectFrom(physicalTable(reference.table)).select((eb) => eb.fn.countAll<number>().as("count")).where(reference.field, "=", uuid).where("deleted_at", "is", null).executeTakeFirst();
+      const count = Number(result?.count ?? 0);
+      if (count) throw new HttpError(409, "conflict", `Cannot delete this ${this.deps.label.toLowerCase()}; ${count} ${reference.label.toLowerCase()} record${count === 1 ? "" : "s"} still use it.`);
+    }
+  }
   private syncFiles(db: import("../database/connection.ts").MigrationDb, uuid: string, record: Values, actor: Actor, previous?: Values) {
     return syncPrivateFiles(db, this.deps.moduleName ?? this.deps.repo.name, uuid, this.deps.schema, this.deps.lines ?? [], record, actor, previous);
   }
@@ -39,6 +58,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     values = await this.beforeCreate(values, actor);
 
     return this.inTransaction(actor, async (repo, log, db) => {
+      await this.validateReferences(values, undefined, db);
       for (const behaviour of this.deps.behaviours)
         values = (await behaviour.beforeInsert?.(values, actor, db)) ?? values;
       const record = await repo.insert(values, actor);
@@ -77,6 +97,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
+      await this.validateReferences(values, locked as unknown as Values, db);
       if (!this.deps.lines?.length) {
         const { deleted_at: _deleted, ...before } = locked;
         const record = (await repo.update(uuid, values, actor)) as T;
@@ -112,6 +133,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     await this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
+      await this.ensureNotReferenced(uuid, db);
       if (!this.deps.lines?.length) {
         if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
         const { deleted_at: _deleted, ...before } = locked;

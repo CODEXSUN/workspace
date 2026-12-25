@@ -205,6 +205,18 @@ test("check rejects missing references and independent line module access", () =
   }
 });
 
+test("check reports a ref field with a missing target module", () => {
+  const f = fixture();
+  try {
+    f.entities[0]?.fields.push({ name: "shop_id", type: "ref", ref: "missing" });
+    f.config();
+    const result = f.check();
+    assert.match(result.logs, /ref must refer to another standalone module/u);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check rejects hand-written tick configs and missing tick modules", () => {
   const f = fixture();
   try {

@@ -95,3 +95,8 @@ export async function addIndexes(
     }
   }
 }
+
+/** Adds an idempotent composite unique index to a module table. */
+export async function addUniqueIndex(db: MigrationDb, table: string, name: string, columns: string[]): Promise<void> {
+  await db.schema.createIndex(name).ifNotExists().on(physicalTable(table)).columns(columns as never).unique().execute();
+}

@@ -14,6 +14,7 @@ import { registerPrivateFiles } from "../files/routes.ts";
 import { registerFileModule } from "../files/registry.ts";
 import { actorOf, registerCrudRoutes } from "../http/crud-routes.ts";
 import { Repository } from "./repository.ts";
+import { physicalTable } from "../database/prefix.ts";
 import { Service, type ServiceDeps } from "./service.ts";
 
 export type Desk = "user" | "admin" | "sa";
@@ -73,6 +74,8 @@ export type ModuleOptions<T extends BaseRecord> = {
   schema: z.ZodObject;
   /** Columns the list search looks in. */
   searchable?: string[];
+  /** References validated against their target tables by the shared service. */
+  references?: Array<{ field: string; table: string; label: string; target: string; title: string }>;
   /** Child record modules saved with this parent in one transaction. */
   lines?: ModuleLine[];
   /** Parent module name for a module used only as a child row. */
@@ -112,6 +115,8 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
   register(app: FastifyInstance, ctx: IModuleContext): void;
   /** A service on any database (used by register and by seeds). */
   createService(db: MigrationDb, activity?: IActivityLog, lines?: ModuleLine[]): Service<T>;
+  incomingReferences: Array<{ field: string; table: string; label: string }>;
+  references: Array<{ field: string; table: string; label: string; target: string; title: string }>;
   /** Saves sample rows through the service (same rules, e.g. hashing). Rows that clash are skipped. */
   seed(db: MigrationDb, rows: Array<Record<string, unknown>>): Promise<void>;
 };
@@ -151,10 +156,12 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       activity,
       lines,
       lineOf: options.lineOf,
+      references: options.references,
+      incomingReferences: definition.incomingReferences,
     });
   };
 
-  return {
+  const definition: ModuleDefinition<T> = {
     name: options.name,
     table: options.table,
     label: options.label,
@@ -167,6 +174,8 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     permissions: options.lineOf ? [] : modulePermissions(options.name),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
+    incomingReferences: [],
+    references: options.references ?? [],
 
     register(app, ctx) {
       if (options.lineOf) return;
@@ -204,6 +213,17 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         schema: options.schema,
         can: (action) => ctx.can(permission(options.name, action)),
       });
+      for (const reference of options.references ?? []) {
+        app.get(`${path}/lookup/${reference.field}`, {
+          preHandler: ctx.can(permission(reference.target, "view")),
+        }, async (request) => {
+          const query = (request.query as { search?: string }).search?.trim() ?? "";
+          let rows = ctx.db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("deleted_at", "is", null).where("is_active", "=", true);
+          if (query) rows = rows.where(reference.title, "like", `%${query.replace(/[\\%_]/gu, "\\$&")}%`);
+          const result = await rows.limit(50).execute();
+          return result.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
+        });
+      }
       options.routes?.({
         app,
         path,
@@ -233,4 +253,14 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       }
     },
   };
+  return definition;
+}
+
+/** Wire inbound references once the app's complete module list has loaded. */
+export function connectModuleReferences(modules: ModuleDefinition<BaseRecord>[]) {
+  for (const module of modules) module.incomingReferences.length = 0;
+  for (const source of modules) for (const reference of source.references) {
+    const target = modules.find((item) => item.name === reference.target);
+    if (target) target.incomingReferences.push({ field: reference.field, table: physicalTable(source.table), label: source.label });
+  }
 }

@@ -288,6 +288,11 @@ export function checkApp(root: string, appSlug: string): number {
         if (!target || target.lineOf || target === module)
           add(configPath, 0, `${m}.${field.name}: ticks must refer to another standalone module`);
       }
+      if (field.type === "ref") {
+        const target = field.ref ? bySlug.get(field.ref) : undefined;
+        if (!target || target.lineOf || target === module)
+          add(configPath, 0, `${m}.${field.name}: ref must refer to another standalone module`);
+      }
     }
     for (const path of expected)
       if (!existsSync(path)) add(path, 0, "missing module file — run cx again");
@@ -369,6 +374,11 @@ export function checkApp(root: string, appSlug: string): number {
           0,
           "ticks field " + field.name + " must use the generated field.lines() validation",
         );
+      if (field.type === "ref") {
+        const contractLine = contractText.split(/\r?\n/u).find((text) => text.trimStart().startsWith(field.name + ":"));
+        if (!contractLine?.includes("field.reference(")) add(contract, 0, `ref field ${field.name} must use field.reference()`);
+        if (!migrationText.includes(`column.reference(${JSON.stringify(field.name)},`)) add(join(apiDir, `${m}.migration.ts`), 0, `ref field ${field.name} must use column.reference()`);
+      }
       if (field.type === "lines") {
         const line = contractText
           .split(/\r?\n/u)
@@ -419,12 +429,12 @@ export function checkApp(root: string, appSlug: string): number {
           if (seen.has(item.slug)) return;
           seen.add(item.slug);
           for (const field of item.fields ?? []) {
-            if (!["lines", "ticks", "image", "images", "file"].includes(field.type)) continue;
+            if (!["lines", "ticks", "image", "images", "file", "ref"].includes(field.type)) continue;
             const configured = new RegExp(
               '\\bname\\s*:\\s*["\x27]' +
                 field.name +
                 '["\x27][^{}]*\\btype\\s*:\\s*["\x27]' +
-                field.type +
+                (field.type === "ref" ? "autocomplete" : field.type) +
                 '["\x27]',
               "u",
             ).test(formText);

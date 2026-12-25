@@ -25,7 +25,7 @@ export {
   pingDatabase,
   sql,
 } from "./database/connection.ts";
-export { COMMON_COLUMNS, createTable, dropTable } from "./database/create-table.ts";
+export { addUniqueIndex, COMMON_COLUMNS, createTable, dropTable } from "./database/create-table.ts";
 export { dropColumns, extendTable } from "./database/extend-table.ts";
 export {
   acceptMigration,
@@ -56,6 +56,7 @@ export { registerHealth } from "./http/health.ts";
 // Modules: one definition per module, the base repository and service.
 export {
   type Desk,
+  connectModuleReferences,
   defineModule,
   type ModuleDefinition,
   type ModuleLine,

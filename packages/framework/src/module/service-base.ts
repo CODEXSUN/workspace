@@ -22,6 +22,8 @@ export type ServiceDeps<T extends BaseRecord> = {
   activity?: IActivityLog;
   lines?: ModuleLine[];
   lineOf?: string;
+  references?: Array<{ field: string; table: string; label: string }>;
+  incomingReferences?: Array<{ field: string; table: string; label: string }>;
 };
 
 /**

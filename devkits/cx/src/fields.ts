@@ -36,6 +36,8 @@ export function parseFields(input: string): Field[] {
             ? "select"
             : type.startsWith("ticks(")
               ? "ticks"
+              : type.startsWith("ref(")
+                ? "ref"
               : type.startsWith("lines(")
                 ? "lines"
                 : type,
@@ -106,6 +108,12 @@ export function parseFields(input: string): Field[] {
       field.ref = match[1];
       if (field.optional || field.unique)
         fail(`Ticks field ${name} cannot use optional or unique markers.`);
+    } else if (type.startsWith("ref(")) {
+      const match = /^ref\(([a-z][a-z0-9]*(?:-[a-z0-9]+)*)\)$/u.exec(type);
+      if (!match) fail(`Reference field ${name} needs one module slug, e.g. ref(shops).`);
+      if (!name.endsWith("_id")) fail(`Reference field ${name} must end in _id.`);
+      field.ref = match[1];
+      if (field.unique) fail(`Reference field ${name} cannot use !; use --unique for a composite index.`);
     } else if (type.startsWith("lines(")) {
       const match = /^lines\(([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(.*)\)$/u.exec(type);
       if (!match) fail(`Lines field ${name} needs a module slug, e.g. lines(sample,min=1,max=10).`);
@@ -206,6 +214,13 @@ export function moduleField(field: Field, model: string) {
   const list = `${camel(model)}${pascal(name)}Options`;
   const q = JSON.stringify;
   switch (field.type) {
+    case "ref":
+      return {
+        zod: wrap(`field.reference(${q(label)})`),
+        column: `column.reference(${q(name)}, ${optional})`,
+        sample: () => '""',
+        initial: '""',
+      };
     case "image":
     case "images":
     case "file":

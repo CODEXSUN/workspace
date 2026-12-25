@@ -118,6 +118,15 @@ test("yes/no aliases, tick references and child lines parse into typed fields", 
   });
 });
 
+test("reference fields accept optional values and reject invalid markers", () => {
+  assert.deepEqual(parseFields("shop_id:ref(shops), owner_id:ref(users)?")[1], {
+    name: "owner_id", type: "ref", optional: true, unique: false, ref: "users",
+  });
+  assert.throws(() => parseFields("shop:ref(shops)"), /end in _id/u);
+  assert.throws(() => parseFields("shop_id:ref(shops)!"), /cannot use !/u);
+  assert.throws(() => parseFields("shop_id:ref(shop_id)"), /module slug/u);
+});
+
 test("invalid collection references and bounds fail clearly", () => {
   for (const input of [
     "tests:ticks()",

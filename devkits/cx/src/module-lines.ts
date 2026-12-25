@@ -74,6 +74,8 @@ export function formParts(entity: EntityConfig, config: AppConfig) {
       refs.add(f.ref!);
       return `{ name: ${JSON.stringify(f.name)}, label: ${JSON.stringify(title(f.name))}, type: "ticks", options: tickOptions[${JSON.stringify(f.ref)}] ?? [] },`;
     }
+    if (f.type === "ref")
+      return `{ name: ${JSON.stringify(f.name)}, label: ${JSON.stringify(title(f.name))}, type: "autocomplete", required: ${!f.optional}, options: refOptions[${JSON.stringify(f.name)}] ?? [] },`;
     const rendered = fieldConfig(f);
     return f.type === "password" && !f.optional ? rendered.replace("required: true", "required: false") : rendered;
   }).join("\n");

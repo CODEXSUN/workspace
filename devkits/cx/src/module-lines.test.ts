@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AppConfig, EntityConfig } from "./core/types.ts";
 import { formParts, lineParts, publicService } from "./module-lines.ts";
+import { moduleField } from "./fields.ts";
 
 const parent: EntityConfig = {
   slug: "requests", label: "Requests", singular: "Request", kind: "module",
@@ -35,4 +36,14 @@ test("ticks create parent-owned storage and preserve nested form metadata", () =
   assert.match(form.fields, /type: "ticks"/u);
   assert.match(form.fields, /minBlocks: 1, maxBlocks: 4/u);
   assert.match(publicService("Request", form.tree, true), /prepareRecord/u);
+});
+
+test("ref fields use a single required or optional lookup value", () => {
+  const shop: EntityConfig = { slug: "shops", label: "Shops", singular: "Shop", kind: "module", fields: [{ name: "name", type: "text" }] };
+  const category: EntityConfig = { slug: "categories", label: "Categories", singular: "Category", kind: "module", fields: [{ name: "shop_id", type: "ref", ref: "shops", optional: false, unique: false }] };
+  const refsConfig: AppConfig = { name: "demo", port: 5000, entities: [shop, category] };
+  const output = moduleField(category.fields[0]!, "Category");
+  assert.match(output.zod, /field\.reference\("Shop Id"\)/u);
+  assert.equal(output.column, 'column.reference("shop_id", false)');
+  assert.match(formParts(category, refsConfig).fields, /type: "autocomplete"/u);
 });

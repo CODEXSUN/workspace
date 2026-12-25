@@ -27,10 +27,12 @@ function parseOptions(args: string[]) {
     lineOf?: string;
     tabs?: string;
     columns?: 1 | 2;
+    unique: string[];
   } = {
     dryRun: false,
     force: false,
     port: 5173,
+    unique: [],
   };
   const positional: string[] = [];
   for (let index = 0; index < args.length; index += 1) {
@@ -60,6 +62,10 @@ function parseOptions(args: string[]) {
       options.lineOf = slug(args[++index]);
     } else if (arg === "--routes") options.routes = true;
     else if (arg === "--repository") options.repository = true;
+    else if (arg === "--unique") {
+      if (!args[index + 1] || args[index + 1].startsWith("--")) fail("--unique requires field+field.");
+      options.unique.push(args[++index]!);
+    }
     else if (arg === "--fields") index += 1;
     else if (arg.startsWith("--logo=")) options.logo = arg.slice(7);
     else positional.push(arg);
