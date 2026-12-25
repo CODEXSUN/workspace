@@ -103,7 +103,8 @@ export const column = {
   /** Yes/no, default no. */
   boolean: (name: string): ColumnSpec => [name, "boolean", (c) => c.notNull().defaultTo(false)],
   /** Link to another record by its public uuid (8). Indexed, so lookups and joins stay fast on big tables. */
-  reference: (name: string, optional = false): ColumnSpec => [name, "char(8)", optional ? undefined : required, { index: true }],
+  /** Optional unless the caller says otherwise: tconnect migrations 005 and 006 rely on that. */
+  reference: (name: string, optional = true): ColumnSpec => [name, "char(8)", optional ? undefined : required, { index: true }],
   /** Internal parent link. Pass the table name when it differs from the usual plural. */
   parent: (name: string, table = name.endsWith("s") ? name : `${name}s`): ColumnSpec =>
     ["parent_id", "integer", required, { index: true, parent: table }],
