@@ -6,7 +6,7 @@ import { column, createTable, dropTable, type Migration } from "@codexsun/framew
  * up makes it, down drops it (pnpm cx migrate:rollback). For later changes add a new migration; never edit one that has run.
  */
 export const {{CAMEL}}Migration: Migration = {
-  source: import.meta.url,
+  source: import.meta.url + "#{{CAMEL}}Migration",
   up: async (db) => {
     await createTable(db, "{{TABLE}}", [
 {{COLUMN_SPECS}}

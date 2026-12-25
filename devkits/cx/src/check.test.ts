@@ -100,9 +100,20 @@ test("check requires shared print components and rejects local print styles", ()
     const result = f.check();
     assert.match(result.logs, /print pages must use PrintLayout and PrintSheet/u);
     assert.match(result.logs, /use PrintLayout and PrintSheet for print styles/u);
-    assert.match(result.logs, /WARN\s+apps\/demo\/api\/src\/modules\/request\/request\.migration\.ts.*migrate:watch/u);
+    assert.match(
+      result.logs,
+      /WARN\s+apps\/demo\/api\/src\/modules\/request\/request\.migration\.ts.*migrate:watch/u,
+    );
+    f.put(
+      "api/src/modules/request/request.migration.ts",
+      'export const requestMigration: Migration = { source: import.meta.url + "#requestMigration", up: async () => {}, down: async () => {} };',
+    );
     f.put("web/src/modules/request/print.page.tsx", "<PrintLayout><PrintSheet /></PrintLayout>");
     f.put("web/src/print.css", "");
+    assert.doesNotMatch(
+      f.check().logs,
+      /WARN\s+apps\/demo\/api\/src\/modules\/request\/request\.migration\.ts/u,
+    );
     assert.equal(f.check().count, 0);
   } finally {
     f.cleanup();

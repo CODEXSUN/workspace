@@ -27,7 +27,9 @@ export function runDbCommand(command: string, appName: string, rest: string[]) {
   const script = join(appRoot, "api/src/db.ts");
   if (command === "migrate:watch") {
     const changed = watchMigrations(appRoot);
-    console.log(`${appSlug}: added source markers to ${changed} migration file(s). Review and commit the changes.`);
+    console.log(
+      `${appSlug}: set source markers in ${changed} migration file(s). Review and commit the changes.`,
+    );
     return;
   }
   if (!existsSync(script))

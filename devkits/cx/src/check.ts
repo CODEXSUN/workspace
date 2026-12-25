@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
+import ts from "typescript";
 import { tickName } from "./module-lines.ts";
 
 /**
@@ -470,11 +471,17 @@ export function checkApp(root: string, appSlug: string): number {
   }
 
   for (const item of allowed) console.log(`allowed  ${item.file}:${item.line}  ${item.rule}`);
-  for (const path of apiFiles.filter((file) => /(?:\.migration|\.seed)\.ts$/u.test(file) || /[\\/]migrations[\\/].+\.ts$/u.test(file))) {
+  for (const path of apiFiles.filter(
+    (file) =>
+      /(?:\.migration|\.seed)\.ts$/u.test(file) || /[\\/]migrations[\\/].+\.ts$/u.test(file),
+  )) {
     const content = readFileSync(path, "utf8");
-    const declarations = [...content.matchAll(/:\s*Migration\s*=\s*\{/gu)];
-    if (!declarations.length || declarations.some((match) => !/\bsource\s*:\s*import\.meta\.url\b/u.test(content.slice(match.index))))
-      warnings.push({ file: rel(path), line: 0, rule: "migration source is not watched; run pnpm cx migrate:watch <app>" });
+    if (!hasWatchedMigrations(path, content))
+      warnings.push({
+        file: rel(path),
+        line: 0,
+        rule: "migration source is not watched; run pnpm cx migrate:watch <app>",
+      });
   }
   for (const item of warnings) console.log(`WARN     ${item.file}  ${item.rule}`);
   for (const item of issues)
@@ -483,6 +490,53 @@ export function checkApp(root: string, appSlug: string): number {
     `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} migration file(s) not watched${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
   );
   return issues.length;
+}
+
+function hasWatchedMigrations(path: string, content: string): boolean {
+  const file = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const declarations: Array<{ name: string; object: ts.ObjectLiteralExpression }> = [];
+  for (const statement of file.statements) {
+    if (
+      !ts.isVariableStatement(statement) ||
+      !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)
+    )
+      continue;
+    for (const declaration of statement.declarationList.declarations) {
+      if (
+        ts.isIdentifier(declaration.name) &&
+        declaration.type &&
+        ts.isTypeReferenceNode(declaration.type) &&
+        ts.isIdentifier(declaration.type.typeName) &&
+        declaration.type.typeName.text === "Migration" &&
+        declaration.initializer &&
+        ts.isObjectLiteralExpression(declaration.initializer)
+      )
+        declarations.push({ name: declaration.name.text, object: declaration.initializer });
+    }
+  }
+  return (
+    declarations.length > 0 &&
+    declarations.every(({ name, object }) =>
+      object.properties.some((property) => {
+        if (
+          !ts.isPropertyAssignment(property) ||
+          !(ts.isIdentifier(property.name) && property.name.text === "source") ||
+          !ts.isBinaryExpression(property.initializer) ||
+          property.initializer.operatorToken.kind !== ts.SyntaxKind.PlusToken ||
+          !ts.isStringLiteral(property.initializer.right)
+        )
+          return false;
+        const left = property.initializer.left;
+        return (
+          ts.isPropertyAccessExpression(left) &&
+          ts.isMetaProperty(left.expression) &&
+          left.expression.keywordToken === ts.SyntaxKind.ImportKeyword &&
+          left.name.text === "url" &&
+          property.initializer.right.text === `#${name}`
+        );
+      }),
+    )
+  );
 }
 
 function hash(content: string) {
