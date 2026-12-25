@@ -45,3 +45,25 @@ test("cx make module and cx make migration write draft files", async () => {
     rmSync(appRoot, { recursive: true, force: true });
   }
 });
+
+test("reference lists keep 500 rows and batch id hydration at 200", async () => {
+  const appSlug = `reflist${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(
+      join(appRoot, "cx.app.json"),
+      JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
+    );
+    await makeModule(appSlug, "clients", "name:text", { dryRun: false, force: false });
+    await makeModule(appSlug, "requests", "client_id:ref(clients),title:text", { dryRun: false, force: false });
+    const list = readFileSync(join(appRoot, "web/src/modules/requests/list.page.tsx"), "utf8");
+    assert.match(list, /list\(\{ per_page: 500 \}\)/u);
+    assert.match(list, /Math\.ceil\(ids\.length \/ 200\)/u);
+    assert.match(list, /Promise\.all\(\s*batches\.map/u);
+    assert.match(list, /batch\.join\(","\)/u);
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
+});
