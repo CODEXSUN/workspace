@@ -130,6 +130,51 @@ export function checkApp(root: string, appSlug: string): number {
   const webFiles = sourceFiles(join(appRoot, "web/src"));
   const apiFiles = sourceFiles(join(appRoot, "api/src"));
   for (const path of sourceFiles(join(appRoot, "web/src"), true)) {
+    if (path.endsWith(".css")) {
+      const source = readFileSync(path, "utf8");
+      const selector = /([^{}]*\[data-cx\s*=\s*["']?list-page["']?\][^{}]*)\{([^{}]*)\}/giu;
+      for (const match of source.matchAll(selector)) {
+        if (!/(?:^|[;{])\s*(?:min-|max-)?width\s*:/imu.test(match[2] ?? "")) continue;
+        const position = match.index ?? 0;
+        const line = source.slice(0, position).split("\n").length;
+        add(path, line, "list-page width must come from the shared WorkspaceCanvas");
+      }
+      continue;
+    }
+    if (!/\.tsx?$/u.test(path)) continue;
+    const source = readFileSync(path, "utf8");
+    const file = ts.createSourceFile(path, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const visit = (node: ts.Node) => {
+      if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+        if (ts.isIdentifier(node.tagName) && node.tagName.text === "WorkspaceCanvas") {
+          const width = node.attributes.properties.find(
+            (attribute) =>
+              ts.isJsxAttribute(attribute) &&
+              ts.isIdentifier(attribute.name) &&
+              attribute.name.text === "width",
+          );
+          if (width && ts.isJsxAttribute(width)) {
+            const value = width.initializer;
+            const isDefault =
+              !!value &&
+              (ts.isStringLiteral(value)
+                ? value.text === "default"
+                : ts.isJsxExpression(value) &&
+                  !!value.expression &&
+                  ts.isStringLiteral(value.expression) &&
+                  value.expression.text === "default");
+            if (!isDefault) {
+              const line = file.getLineAndCharacterOfPosition(width.getStart(file)).line + 1;
+              add(path, line, "WorkspaceCanvas width must use the shared default for app pages");
+            }
+          }
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(file);
+  }
+  for (const path of sourceFiles(join(appRoot, "web/src"), true)) {
     scan(path, (line) =>
       /@page\b|@media\s+print\b|\b(?:210|297)mm\b|\bsize\s*:\s*A4\b/iu.test(line)
         ? "use PrintLayout and PrintSheet for print styles and A4 sizes"

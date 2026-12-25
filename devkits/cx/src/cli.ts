@@ -2,6 +2,7 @@ import { join } from "node:path";
 import { uiRegistry } from "../../../packages/ui/src/registry.ts";
 import { runUiFind } from "../commands/ui-find.mjs";
 import { checkApp } from "./check.ts";
+import { measureApp } from "./measure.ts";
 import { root } from "./core/paths.ts";
 import { fail, slug } from "./core/text.ts";
 import { MODULE_STUBS } from "./core/types.ts";
@@ -103,9 +104,24 @@ async function run() {
     if (checkApp(root, slug(positional[1]))) process.exitCode = 1;
     return;
   }
+  if (positional[0] === "measure" && positional[1]) {
+    const args = positional.slice(2);
+    const option = (name: string) => {
+      const index = args.indexOf(name);
+      return index >= 0 ? args[index + 1] : undefined;
+    };
+    const url = option("--url");
+    if (!url) fail("cx measure requires --url <origin>.");
+    const widths = (option("--widths") ?? "1366,1920,820,375")
+      .split(",")
+      .map(Number);
+    if (widths.some((width) => !Number.isInteger(width) || width < 320))
+      fail("--widths must be comma-separated viewport widths of at least 320px.");
+    return measureApp(root, slug(positional[1]), url, widths, option("--storage-state"));
+  }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])
@@ -125,7 +141,7 @@ async function run() {
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
   fail(
-    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | pnpm cx list',
+    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
   );
 }
 

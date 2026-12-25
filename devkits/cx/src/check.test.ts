@@ -129,6 +129,23 @@ test("check accepts nested lines and standalone tick references", () => {
   }
 });
 
+test("check rejects app-owned WorkspaceCanvas and list-page widths", () => {
+  const f = fixture();
+  try {
+    f.put("web/src/desks/desk.tsx", '<WorkspaceCanvas width={listRoute ? "full" : "default"} />');
+    f.put("web/src/modules/request/list.css", '[data-cx="list-page"] { max-width: 80%; }');
+    const result = f.check();
+    assert.match(result.logs, /WorkspaceCanvas width must use the shared default/u);
+    assert.match(result.logs, /list-page width must come from the shared WorkspaceCanvas/u);
+
+    f.put("web/src/desks/desk.tsx", '<WorkspaceCanvas />');
+    f.put("web/src/modules/request/list.css", '[data-cx="list-page"] { display: grid; }');
+    assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check rejects tabs wrapping a form and permits sibling tabs", () => {
   const f = fixture();
   try {
