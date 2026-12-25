@@ -18,7 +18,7 @@
     "version:bump": "node tools/version-bump.mjs",
     "changelog:append": "node tools/version/version.mjs append",
     "check:versions": "node tools/check-versions.mjs",
-    "test:tools": "node --test tools/version-bump.test.mjs tools/worktree-env.test.mjs",
+    "test:tools": "node --test tools/version-bump.test.mjs tools/worktree-env.test.mjs tools/worktree-sync.test.mjs",
     "lint": "pnpm exec biome check .",
     "format": "pnpm exec biome check --write .",
     "test": "pnpm -r --if-present test",

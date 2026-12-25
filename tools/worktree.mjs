@@ -114,6 +114,45 @@ function remove(name) {
   }
   console.log(`Removed. Branches worktree/${name} are kept; merge them before deleting them.`);
 }
+// Shared code that every app uses. An old copy here shows old faults in a new app.
+const SHARED = [".", "packages/ui"];
+const GENERATED = new Set(["assist/props.json"]);
+function sharedState(source, target) {
+  const main = git(source, ["rev-parse", "main"]);
+  // A separate clone does not know this commit: say so instead of stopping the whole list.
+  try { git(target, ["cat-file", "-e", main]); } catch { return null; }
+  return {
+    main,
+    behind: Number(git(target, ["rev-list", "--count", `HEAD..${main}`])),
+    ahead: Number(git(target, ["rev-list", "--count", `${main}..HEAD`])),
+    changed: git(target, ["diff", "--name-only", "HEAD"]).split("\n").filter(Boolean),
+  };
+}
+/** Bring the shared code of a worktree to main. Only a plain fast-forward; own work is never touched. */
+function sync(name) {
+  const dest = join(worktreeRoot, name);
+  if (!existsSync(dest)) throw new Error(`Worktree '${name}' does not exist`);
+  let updated = 0;
+  for (const repo of SHARED) {
+    const target = targetFor(dest, repo);
+    if (!existsSync(join(target, ".git"))) continue;
+    const state = sharedState(join(root, repo), target);
+    if (!state) { console.warn(`  ! ${repo} is a separate copy and cannot be compared with main.`); process.exitCode = 1; continue; }
+    if (!state.behind) { console.log(`  = ${repo} is up to date`); continue; }
+    const own = state.changed.filter(file => !(repo === "packages/ui" && GENERATED.has(file)));
+    if (state.ahead || own.length) {
+      const why = [state.ahead && `${state.ahead} own commits`, own.length && `unsaved: ${own.join(", ")}`].filter(Boolean).join("; ");
+      console.warn(`  ! ${repo} is ${state.behind} behind main and was NOT updated (${why}). Merge main there yourself.`);
+      process.exitCode = 1;
+      continue;
+    }
+    if (state.changed.length) git(target, ["checkout", "--", ...state.changed]);
+    git(target, ["merge", "--ff-only", state.main]);
+    console.log(`  + ${repo} updated, ${state.behind} commits from main`);
+    updated++;
+  }
+  if (updated) console.log(`\nNext: cd worktree\\${name} && pnpm install && pnpm --filter @codexsun/ui build, then build the app and restart it.`);
+}
 function list() {
   for (const name of directories(worktreeRoot)) {
     for (const repo of knownRepos()) {
@@ -122,7 +161,9 @@ function list() {
       const entries = entriesAt(target), db = entries.get("DB_NAME")?.value;
       const ports = configuredPorts(entries).map(([key, port]) => `${key}=${port}`).join(" ");
       const shared = db && db.toLowerCase() === dbAt(join(root, repo))?.toLowerCase();
-      console.log(`${name} / ${repo}: ${db ? `DB_NAME=${db}` : "no DB_NAME"} ${ports}${shared ? " SHARES MAIN DATABASE" : ""}`);
+      const state = SHARED.includes(repo) ? sharedState(join(root, repo), target) : undefined;
+      const old = state === null ? " SEPARATE COPY: cannot be compared with main" : state?.behind ? ` OLD: ${state.behind} behind main, run pnpm wt sync ${name}` : "";
+      console.log(`${name} / ${repo}: ${db ? `DB_NAME=${db}` : "no DB_NAME"} ${ports}${shared ? " SHARES MAIN DATABASE" : ""}${old}`);
     }
   }
 }
@@ -130,10 +171,11 @@ function list() {
 try {
   const [command, name] = args;
   if (command === "list") list();
-  else if (["add", "remove"].includes(command) && name && /^[a-z0-9][a-z0-9_-]*$/i.test(name)) {
+  else if (["add", "remove", "sync"].includes(command) && name && /^[a-z0-9][a-z0-9_-]*$/i.test(name)) {
     if (command === "add") await add(name);
+    else if (command === "sync") sync(name);
     else remove(name);
-  } else throw new Error("Usage: pnpm wt add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt remove <name>");
+  } else throw new Error("Usage: pnpm wt add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name>");
 } catch (error) {
   console.error(`wt: ${error.message}`);
   process.exitCode = 1;
