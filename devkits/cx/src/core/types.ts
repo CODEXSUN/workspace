@@ -59,4 +59,11 @@ export type EntityConfig = {
 export const DESKS: DeskKey[] = ["user", "admin", "sa"];
 
 /** cx.app.json. prefix = DB_PREFIX of the app ("tl_" or "" for plain table names). */
-export type AppConfig = { name: string; port: number; prefix?: string; entities: EntityConfig[] };
+export type AppConfig = {
+  name: string;
+  port: number;
+  prefix?: string;
+  /** Tables intentionally created outside the migration list and allowed by `cx db:compare`. */
+  allowedTables?: string[];
+  entities: EntityConfig[];
+};

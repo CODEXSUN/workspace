@@ -2,15 +2,15 @@ import { join } from "node:path";
 import { uiRegistry } from "../../../packages/ui/src/registry.ts";
 import { runUiFind } from "../commands/ui-find.mjs";
 import { checkApp } from "./check.ts";
-import { measureApp } from "./measure.ts";
 import { root } from "./core/paths.ts";
 import { fail, slug } from "./core/text.ts";
 import { MODULE_STUBS } from "./core/types.ts";
-import { isDbCommand, runDbCommand } from "./db-commands.ts";
+import { isDbCommand, listCompareLeftovers, runDbCommand } from "./db-commands.ts";
 import { makeApp } from "./make-app.ts";
 import { makeMigration } from "./make-migration.ts";
 import { makeModule } from "./make-module.ts";
 import { makePage } from "./make-page.ts";
+import { measureApp } from "./measure.ts";
 import { publishStubs } from "./stubs.ts";
 
 function parseOptions(args: string[]) {
@@ -91,6 +91,9 @@ async function run() {
     console.log("module/registry.stub  ->  apps/<app>/api/src/modules/index.ts");
     return;
   }
+  if (positional[0] === "db:compare" && positional[1] === "--list-leftovers") {
+    return listCompareLeftovers();
+  }
   if (isDbCommand(positional[0]) && positional[1]) {
     // Everything after the app name goes to the app (rollback --step 2, db:prefix tl, --force).
     const args = process.argv.slice(2);
@@ -112,16 +115,14 @@ async function run() {
     };
     const url = option("--url");
     if (!url) fail("cx measure requires --url <origin>.");
-    const widths = (option("--widths") ?? "1366,1920,820,375")
-      .split(",")
-      .map(Number);
+    const widths = (option("--widths") ?? "1366,1920,820,375").split(",").map(Number);
     if (widths.some((width) => !Number.isInteger(width) || width < 320))
       fail("--widths must be comma-separated viewport widths of at least 320px.");
     return measureApp(root, slug(positional[1]), url, widths, option("--storage-state"));
   }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])
@@ -141,7 +142,7 @@ async function run() {
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
   fail(
-    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
+    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
   );
 }
 

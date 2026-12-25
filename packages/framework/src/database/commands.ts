@@ -1,6 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadEnv } from "../env.ts";
+import {
+  type CompareMigrationPlan,
+  compareDatabaseToMigrations,
+  listLeftoverTestDatabases,
+} from "./compare.ts";
 import { createDatabase, type Database, ensureDatabase, sql } from "./connection.ts";
 import {
   acceptMigration,
@@ -19,6 +24,7 @@ const USAGE = `Database commands (run from the app folder, or pnpm cx migrate â€
   rollback [--step N]         undo the last batch, or the last N migrations
   fresh                       development only: drop every table, run all again (with sample data)
   prefix <xx|none>            rename this app's tables to a new prefix (tl â†’ tl_orders) and save it in .env
+  compare [--list-leftovers]  compare app tables with a temporary database built from migrations (read-only)
 Add --force to run rollback, fresh or prefix in production.`;
 
 export type DatabaseCommandOptions = {
@@ -41,7 +47,16 @@ export async function runDatabaseCommand({
   setTablePrefix(env.DB_PREFIX);
   if (
     command === "help" ||
-    !["migrate", "status", "accept", "rollback", "fresh", "prefix", "reference"].includes(command)
+    ![
+      "migrate",
+      "status",
+      "accept",
+      "rollback",
+      "fresh",
+      "prefix",
+      "reference",
+      "compare",
+    ].includes(command)
   ) {
     console.log(USAGE);
     return;
@@ -65,6 +80,50 @@ export async function runDatabaseCommand({
   if (command === "fresh" && env.NODE_ENV === "production") {
     console.error("  x fresh drops every table; it never runs in production.");
     process.exitCode = 1;
+    return;
+  }
+  if (command === "compare") {
+    try {
+      if (rest.includes("--list-leftovers")) {
+        const names = await listLeftoverTestDatabases(env);
+        if (names.length) console.log(names.map((name) => `  ${name}`).join("\n"));
+        else console.log("No leftover test databases found.");
+        return;
+      }
+      const allowedTables = rest.flatMap((arg, index) =>
+        arg === "--allow-table" && rest[index + 1] ? [rest[index + 1] as string] : [],
+      );
+      const invalid = allowedTables.find((name) => !/^[A-Za-z0-9_$]+$/u.test(name));
+      if (invalid) throw new Error(`Invalid allowed table name: ${invalid}`);
+      const planAt = rest.indexOf("--compare-plan");
+      const migrationPlan = planAt >= 0 ? JSON.parse(rest[planAt + 1] ?? "null") : [];
+      if (
+        !Array.isArray(migrationPlan) ||
+        migrationPlan.some(
+          (level: unknown) =>
+            !Array.isArray(level) ||
+            level.some(
+              (chain: unknown) =>
+                !Array.isArray(chain) || chain.some((name: unknown) => typeof name !== "string"),
+            ),
+        )
+      )
+        throw new Error("Invalid cx.app.json migration compare plan.");
+      const differences = await compareDatabaseToMigrations(
+        env,
+        migrations,
+        allowedTables,
+        migrationPlan as CompareMigrationPlan,
+      );
+      if (differences.length) {
+        for (const difference of differences) console.log(`  - ${difference}`);
+        console.error(`${differences.length} schema difference(s) found.`);
+        process.exitCode = 1;
+      } else console.log(`  ok ${env.DB_NAME} matches all migrations.`);
+    } catch (error) {
+      console.error(`  x ${(error as Error).message}`);
+      process.exitCode = 1;
+    }
     return;
   }
   await ensureDatabase(env);
