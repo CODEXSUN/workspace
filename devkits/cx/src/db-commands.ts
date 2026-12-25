@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { root } from "./core/paths.ts";
 import { fail, slug } from "./core/text.ts";
+import { watchMigrations } from "./migration-watch.ts";
 
 /** cx command → the app's own database script (api/src/db.ts), which knows the app's migrations. */
 const COMMANDS: Record<string, string> = {
   migrate: "migrate",
   "migrate:status": "status",
   "migrate:accept": "accept",
+  "migrate:watch": "watch",
   "migrate:rollback": "rollback",
   "migrate:fresh": "fresh",
   "db:prefix": "prefix",
@@ -23,6 +25,11 @@ export function runDbCommand(command: string, appName: string, rest: string[]) {
   const appSlug = slug(appName);
   const appRoot = join(root, "apps", appSlug);
   const script = join(appRoot, "api/src/db.ts");
+  if (command === "migrate:watch") {
+    const changed = watchMigrations(appRoot);
+    console.log(`${appSlug}: added source markers to ${changed} migration file(s). Review and commit the changes.`);
+    return;
+  }
   if (!existsSync(script))
     fail(
       `apps/${appSlug}/api/src/db.ts is missing. Refresh the app: pnpm cx make app ${appSlug} --force`,

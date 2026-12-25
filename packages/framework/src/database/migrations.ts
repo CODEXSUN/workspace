@@ -8,7 +8,7 @@ export type MigrationStep = (db: MigrationDb) => Promise<void>;
  * A migration: `up` makes the change, `down` undoes it (Laravel style). A plain function is an `up` with no way
  * back: it runs, but `rollback` refuses to pass it. Never edit a migration after it has run; add a new one.
  */
-export type Migration = MigrationStep | { up: MigrationStep; down?: MigrationStep };
+export type Migration = MigrationStep | { up: MigrationStep; down?: MigrationStep; source?: string };
 
 /** One line of `migrate:status`. */
 export type MigrationState = {
@@ -17,6 +17,7 @@ export type MigrationState = {
   batch: number | null;
   reversible: boolean;
   known: boolean;
+  watched: boolean;
   state: "ran" | "pending" | "changed after it ran" | "unknown";
 };
 
@@ -32,7 +33,7 @@ async function ensureLedger(db: Database): Promise<void> {
     .ifNotExists()
     .addColumn("name", "varchar(190)", (column) => column.primaryKey())
     .addColumn("batch", "integer", (column) => column.notNull().defaultTo(1))
-    .addColumn("checksum", "varchar(64)")
+    .addColumn("checksum", "varchar(66)")
     .addColumn("ran_at", "timestamp", (column) =>
       column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
     )
@@ -47,7 +48,7 @@ async function ensureLedger(db: Database): Promise<void> {
       .addColumn("batch", "integer", (column) => column.notNull().defaultTo(1))
       .execute();
   if (ledger && !ledger.columns.some((column) => column.name === "checksum"))
-    await db.schema.alterTable("cx_migrations").addColumn("checksum", "varchar(64)").execute();
+    await db.schema.alterTable("cx_migrations").addColumn("checksum", "varchar(66)").execute();
 }
 
 async function ledgerRows(db: Database) {
@@ -56,7 +57,10 @@ async function ledgerRows(db: Database) {
 }
 
 function changedNames(rows: Awaited<ReturnType<typeof ledgerRows>>, migrations: Record<string, Migration>) {
-  return rows.filter(row => row.checksum && migrations[row.name] && row.checksum !== migrationChecksum(migrations[row.name] as Migration)).map(row => row.name);
+  return rows.filter((row) => {
+    const current = migrations[row.name] ? migrationChecksum(migrations[row.name] as Migration, row.name) : undefined;
+    return Boolean(row.checksum?.startsWith("2:") && current && row.checksum !== current);
+  }).map((row) => row.name);
 }
 
 /** Runs every pending migration in name order (NNN_name), all in one new batch. Returns the names that ran. */
@@ -82,7 +86,7 @@ export async function runMigrations(
     // Note: MariaDB commits table changes (CREATE/ALTER) at once; the transaction keeps data steps together.
     await db.transaction().execute(async (trx) => {
       await upOf(migration)(trx);
-      await trx.insertInto("cx_migrations").values({ name, batch, checksum: migrationChecksum(migration) }).execute();
+      await trx.insertInto("cx_migrations").values({ name, batch, checksum: migrationChecksum(migration, name) ?? null }).execute();
     });
     ran.push(name);
   }
@@ -99,13 +103,15 @@ export async function migrationStatus(
   const names = [...new Set([...Object.keys(migrations), ...rows.keys()])].sort();
   return names.map((name) => {
     const row = rows.get(name), migration = migrations[name];
-    const state = !row ? "pending" : !row.checksum || !migration ? "unknown" : row.checksum === migrationChecksum(migration) ? "ran" : "changed after it ran";
+    const checksum = row && migration ? migrationChecksum(migration, name) : undefined;
+    const state = !row ? "pending" : !row.checksum || !row.checksum.startsWith("2:") || !checksum ? "unknown" : row.checksum === checksum ? "ran" : "changed after it ran";
     return {
     name,
     ran: rows.has(name),
     batch: row?.batch ?? null,
     reversible: Boolean(downOf(migrations[name])),
     known: name in migrations,
+    watched: Boolean(checksum),
     state,
   }; });
 }
@@ -114,10 +120,12 @@ export async function migrationStatus(
 export async function acceptMigration(db: Database, migrations: Record<string, Migration>, name: string, production = process.env.NODE_ENV === "production") {
   if (production) throw new Error("migrate:accept is unavailable in production.");
   if (!name || !Object.hasOwn(migrations, name)) throw new Error("Give the name of a migration present in code.");
+  const checksum = migrationChecksum(migrations[name] as Migration, name);
+  if (!checksum) throw new Error(`Migration ${name} has no readable source file and cannot be accepted.`);
   await ensureLedger(db);
   const row = await db.selectFrom("cx_migrations").select("name").where("name", "=", name).executeTakeFirst();
   if (!row) throw new Error(`Migration ${name} has never run.`);
-  await db.updateTable("cx_migrations").set({ checksum: migrationChecksum(migrations[name] as Migration) }).where("name", "=", name).execute();
+  await db.updateTable("cx_migrations").set({ checksum }).where("name", "=", name).execute();
 }
 
 /**

@@ -2,6 +2,7 @@ import { dropTable, type Migration, sql } from "@codexsun/framework";
 
 export const fileMigrations: Record<string, Migration> = {
   "023_cx_files": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema.createTable("cx_files").ifNotExists()
         .addColumn("id", "integer", (c) => c.primaryKey().autoIncrement())

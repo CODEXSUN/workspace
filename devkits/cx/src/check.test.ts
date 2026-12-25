@@ -56,7 +56,7 @@ const SampleSchema = defineSchema({
       put(
         "api/src/modules/" + slug + "/" + slug + "." + part + ".ts",
         part === "migration"
-          ? "const migration = { down: () => {} };"
+          ? "const migration: Migration = { down: () => {} };"
           : part === "module" && slug === "sample"
             ? 'const options = { lineOf: "request" };'
             : "",
@@ -100,6 +100,7 @@ test("check requires shared print components and rejects local print styles", ()
     const result = f.check();
     assert.match(result.logs, /print pages must use PrintLayout and PrintSheet/u);
     assert.match(result.logs, /use PrintLayout and PrintSheet for print styles/u);
+    assert.match(result.logs, /WARN\s+apps\/demo\/api\/src\/modules\/request\/request\.migration\.ts.*migrate:watch/u);
     f.put("web/src/modules/request/print.page.tsx", "<PrintLayout><PrintSheet /></PrintLayout>");
     f.put("web/src/print.css", "");
     assert.equal(f.check().count, 0);

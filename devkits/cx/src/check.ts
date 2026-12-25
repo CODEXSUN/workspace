@@ -107,6 +107,7 @@ export function checkApp(root: string, appSlug: string): number {
     : {};
   const issues: Issue[] = [];
   const allowed: Issue[] = [];
+  const warnings: Issue[] = [];
   const rel = (path: string) => relative(root, path).replaceAll("\\", "/");
   const add = (path: string, line: number, rule: string) =>
     issues.push({ file: rel(path), line, rule });
@@ -469,10 +470,17 @@ export function checkApp(root: string, appSlug: string): number {
   }
 
   for (const item of allowed) console.log(`allowed  ${item.file}:${item.line}  ${item.rule}`);
+  for (const path of apiFiles.filter((file) => /(?:\.migration|\.seed)\.ts$/u.test(file) || /[\\/]migrations[\\/].+\.ts$/u.test(file))) {
+    const content = readFileSync(path, "utf8");
+    const declarations = [...content.matchAll(/:\s*Migration\s*=\s*\{/gu)];
+    if (!declarations.length || declarations.some((match) => !/\bsource\s*:\s*import\.meta\.url\b/u.test(content.slice(match.index))))
+      warnings.push({ file: rel(path), line: 0, rule: "migration source is not watched; run pnpm cx migrate:watch <app>" });
+  }
+  for (const item of warnings) console.log(`WARN     ${item.file}  ${item.rule}`);
   for (const item of issues)
     console.log(`FAIL     ${item.file}${item.line ? `:${item.line}` : ""}  ${item.rule}`);
   console.log(
-    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s)${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
+    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} migration file(s) not watched${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
   );
   return issues.length;
 }

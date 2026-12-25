@@ -10,6 +10,7 @@ const columns: ColumnSpec[] = [
 ];
 
 export const migration: Migration = {
+  source: import.meta.url,
   up: (db) => extendTable(db, "{{TABLE}}", columns),
   down: (db) =>
     dropColumns(

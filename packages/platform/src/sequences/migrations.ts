@@ -2,6 +2,7 @@ import { dropTable, type Migration } from "@codexsun/framework";
 
 export const sequenceMigrations: Record<string, Migration> = {
   "022_cx_sequences": {
+    source: import.meta.url,
     up: async db => {
       await db.schema.createTable("cx_sequences").ifNotExists()
         .addColumn("key", "varchar(32)", column => column.notNull())

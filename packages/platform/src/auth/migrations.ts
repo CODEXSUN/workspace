@@ -10,6 +10,7 @@ import {
 /** Platform tables use the cx_ prefix so many apps can share one stack database. */
 export const authMigrations: Record<string, Migration> = {
   "001_cx_users": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_users")
@@ -32,6 +33,7 @@ export const authMigrations: Record<string, Migration> = {
     down: (db) => dropTable(db, "cx_users"),
   },
   "002_cx_sessions": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_sessions")
@@ -49,6 +51,7 @@ export const authMigrations: Record<string, Migration> = {
   },
   // Users get every common column (is_active, created_by, updated_by, deleted_at …) like any other table.
   "003_cx_users_common": {
+    source: import.meta.url,
     up: (db) => extendTable(db, "cx_users", []),
     down: (db) =>
       dropColumns(

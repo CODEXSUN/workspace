@@ -13,6 +13,7 @@ export const {{CAMEL}}Samples: {{MODEL_NAME}}Input[] = [
  * sample rows simply go with their table, so down has nothing to do.
  */
 export const {{CAMEL}}Seed: Migration = {
+  source: import.meta.url,
   up: (db) => {{CAMEL}}Module.seed(db, {{CAMEL}}Samples),
   down: async () => {},
 };

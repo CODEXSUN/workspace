@@ -6,6 +6,7 @@ import { dropTable, type Migration, sql } from "@codexsun/framework";
  */
 export const rbacMigrations: Record<string, Migration> = {
   "010_cx_roles": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_roles")
@@ -29,6 +30,7 @@ export const rbacMigrations: Record<string, Migration> = {
     down: (db) => dropTable(db, "cx_roles"),
   },
   "011_cx_permissions": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_permissions")
@@ -43,6 +45,7 @@ export const rbacMigrations: Record<string, Migration> = {
     down: (db) => dropTable(db, "cx_permissions"),
   },
   "012_cx_role_permissions": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_role_permissions")
@@ -55,6 +58,7 @@ export const rbacMigrations: Record<string, Migration> = {
     down: (db) => dropTable(db, "cx_role_permissions"),
   },
   "013_cx_role_permission_state": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .alterTable("cx_role_permissions")

@@ -109,6 +109,7 @@ function printStatus(rows: Awaited<ReturnType<typeof migrationStatus>>) {
     const back = row.reversible ? "can roll back" : "no down step ";
     console.log(`  ${state}  ${back}  ${row.name}${row.known ? "" : "  (not in code any more)"}`);
   }
+  console.log(`${rows.filter((row) => !row.watched).length} migration(s) not watched.`);
 }
 
 /**

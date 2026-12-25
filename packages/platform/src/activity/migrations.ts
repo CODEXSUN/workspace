@@ -3,6 +3,7 @@ import { dropTable, type Migration, sql } from "@codexsun/framework";
 /** cx_activity: one line per change of any record (create, update, delete, restore). Never edited or deleted. */
 export const activityMigrations: Record<string, Migration> = {
   "020_cx_activity": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createTable("cx_activity")
@@ -32,6 +33,7 @@ export const activityMigrations: Record<string, Migration> = {
   // The activity page filters by table and by who, newest first; InnoDB keeps the id in every index, so these
   // also serve "order by id desc" without sorting. cx_activity grows fastest: see the archive note in the README.
   "021_cx_activity_indexes": {
+    source: import.meta.url,
     up: async (db) => {
       await db.schema
         .createIndex("cx_activity_table")

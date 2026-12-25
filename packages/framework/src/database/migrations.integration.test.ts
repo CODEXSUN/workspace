@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { createConnection } from "mysql2/promise";
 import { loadEnv } from "../env.ts";
@@ -16,15 +20,19 @@ test("migration ledger detects edits, supports review and preserves rollback/fre
   const admin = await createConnection({ host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER, password: env.DB_PASSWORD });
   await admin.query(`CREATE DATABASE \`${name}\` CHARACTER SET utf8mb4`);
   const db = createDatabase({ ...env, DB_NAME: name });
+    const sourceFile = join(tmpdir(), `${name}-migration.ts`);
   try {
     await sql`CREATE TABLE cx_migrations (name varchar(190) PRIMARY KEY, ran_at timestamp DEFAULT CURRENT_TIMESTAMP)`.execute(db);
     await sql`INSERT INTO cx_migrations (name) VALUES ('000_old')`.execute(db);
-    const old: Migration = async () => {};
+    const old: Migration = { source: import.meta.url, up: async () => {} };
+    writeFileSync(sourceFile, 'const columns = ["id"]; export const migration = { up: async db => db.create(columns) };\n');
     const unfinished: Migration = {
+      source: pathToFileURL(sourceFile).href,
       up: async trx => { await trx.schema.createTable("example").addColumn("id", "integer").execute(); },
       down: async trx => { await trx.schema.dropTable("example").execute(); },
     };
     const finished: Migration = {
+      source: pathToFileURL(sourceFile).href,
       up: async trx => { await trx.schema.createTable("example").addColumn("id", "integer").addColumn("label", "varchar(20)").execute(); },
       down: async trx => { await trx.schema.dropTable("example").execute(); },
     };
@@ -40,6 +48,7 @@ test("migration ledger detects edits, supports review and preserves rollback/fre
       Object.assign(process.env, { DB_NAME: name, NODE_ENV: "development", PORT: String(port) });
       const server = await startServer({ root, migrations: { "000_old": old, "001_example": unfinished } });
       await server.app.close();
+      writeFileSync(sourceFile, 'const columns = ["id", "label"]; export const migration = { up: async db => db.create(columns) };\n');
     } finally {
       process.removeAllListeners("SIGINT");
       process.removeAllListeners("SIGTERM");
@@ -48,10 +57,14 @@ test("migration ledger detects edits, supports review and preserves rollback/fre
         else process.env[key] = value;
       }
     }
-    assert.deepEqual((await migrationStatus(db, { "000_old": old, "001_example": unfinished })).map(r => r.state), ["unknown", "ran"]);
+    assert.deepEqual((await migrationStatus(db, { "000_old": old, "001_example": unfinished })).map(r => r.state), ["unknown", "changed after it ran"]);
     let pendingRan = false;
-    const pending: Migration = { up: async () => { pendingRan = true; }, down: async () => {} };
-    const changed = { "000_old": old, "001_example": finished, "002_pending": pending };
+    const pending: Migration = { source: import.meta.url, up: async () => { pendingRan = true; }, down: async () => {} };
+    const missingSource = join(tmpdir(), `${name}-not-readable.ts`);
+    const unwatchedRan = { value: false };
+    const unwatched: Migration = { source: pathToFileURL(missingSource).href,
+      up: async () => { unwatchedRan.value = true; }, down: async () => {} };
+    const changed = { "000_old": old, "001_example": finished, "002_pending": pending, "003_unwatched": unwatched };
     const previousName = process.env.DB_NAME, previousMode = process.env.NODE_ENV;
     try {
       Object.assign(process.env, { DB_NAME: name, NODE_ENV: "development" });
@@ -70,18 +83,23 @@ test("migration ledger detects edits, supports review and preserves rollback/fre
     // Production logs the change and continues with pending migrations.
     await runMigrations(db, changed, { production: true });
     assert.equal(pendingRan, true);
+    assert.equal(unwatchedRan.value, true);
+    assert.equal((await migrationStatus(db, changed))[3]?.state, "unknown");
+    assert.equal((await migrationStatus(db, changed))[3]?.watched, false);
+    await assert.rejects(acceptMigration(db, changed, "003_unwatched"), /no readable source/u);
     await acceptMigration(db, changed, "001_example");
     assert.equal((await migrationStatus(db, changed))[1]?.state, "ran");
-    await rollbackMigrations(db, changed, { step: 1 });
+    await rollbackMigrations(db, changed, { step: 2 });
     assert.equal((await migrationStatus(db, changed))[2]?.state, "pending");
     await freshDatabase(db, changed);
-    assert.ok((await migrationStatus(db, changed)).every(r => r.state === "ran"));
+    assert.deepEqual((await migrationStatus(db, changed)).map(r => r.state), ["ran", "ran", "ran", "unknown"]);
     await rollbackMigrations(db, changed, { step: 1 });
     await runMigrations(db, changed);
-    assert.ok((await migrationStatus(db, changed)).every(r => r.state === "ran"));
+    assert.deepEqual((await migrationStatus(db, changed)).map(r => r.state), ["ran", "ran", "ran", "unknown"]);
   } finally {
     await db.destroy();
     await admin.query(`DROP DATABASE \`${name}\``);
     await admin.end();
+    rmSync(sourceFile, { force: true });
   }
 });
