@@ -58,13 +58,14 @@ export function lineParts(app: string, entity: EntityConfig, config: AppConfig, 
 /** Generate nested form configs and a description used to convert tick records to and from selections. */
 export function formParts(entity: EntityConfig, config: AppConfig) {
   const refs = new Set<string>();
+  const referenceFields: Array<{ field: string; name: string }> = [];
   const seen = new Set<string>();
-  const render = (fields: Field[]): string => fields.map((f) => {
+  const render = (fields: Field[], prefix = ""): string => fields.map((f) => {
     if (f.type === "lines") {
       const child = config.entities.find((e) => e.slug === f.sample);
       const nested = child && !seen.has(child.slug) ? (() => {
         seen.add(child.slug);
-        const out = render(child.fields);
+        const out = render(child.fields, `${prefix}${f.name}.`);
         seen.delete(child.slug);
         return out;
       })() : "";
@@ -74,8 +75,11 @@ export function formParts(entity: EntityConfig, config: AppConfig) {
       refs.add(f.ref!);
       return `{ name: ${JSON.stringify(f.name)}, label: ${JSON.stringify(title(f.name))}, type: "ticks", options: tickOptions[${JSON.stringify(f.ref)}] ?? [] },`;
     }
-    if (f.type === "ref")
-      return `{ name: ${JSON.stringify(f.name)}, label: ${JSON.stringify(title(f.name))}, type: "autocomplete", required: ${!f.optional}, options: refOptions[${JSON.stringify(f.name)}] ?? [] },`;
+    if (f.type === "ref") {
+      const path = `${prefix}${f.name}`;
+      referenceFields.push({ field: path, name: f.name });
+      return `{ name: ${JSON.stringify(f.name)}, label: ${JSON.stringify(title(f.name))}, type: "autocomplete", required: ${!f.optional}, options: refOptions[${JSON.stringify(path)}] ?? [], onSearch: (query) => searchReference(${JSON.stringify(path)}, query) },`;
+    }
     const rendered = fieldConfig(f);
     return f.type === "password" && !f.optional ? rendered.replace("required: true", "required: false") : rendered;
   }).join("\n");
@@ -91,7 +95,7 @@ export function formParts(entity: EntityConfig, config: AppConfig) {
       return [[f.name, child ? tree(child, next) : {}]];
     }));
   };
-  return { fields, refs: [...refs], tree: tree(entity) };
+  return { fields, refs: [...refs], referenceFields, tree: tree(entity) };
 }
 
 export function fieldRule(f: Field, model: string) {

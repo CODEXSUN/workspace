@@ -13,6 +13,7 @@ import { allFileRules, fileRules } from "../files/rules.ts";
 import { registerPrivateFiles } from "../files/routes.ts";
 import { registerFileModule } from "../files/registry.ts";
 import { actorOf, registerCrudRoutes } from "../http/crud-routes.ts";
+import { HttpError } from "../http/errors.ts";
 import { Repository } from "./repository.ts";
 import { physicalTable } from "../database/prefix.ts";
 import { Service, type ServiceDeps } from "./service.ts";
@@ -28,6 +29,31 @@ export type ReferenceDataSet = {
   lines?: { table: string; field: "parent_id"; key: string };
   rows: Array<Record<string, unknown> & { managed?: boolean }>;
 };
+
+export type ModuleReference = { field: string; table: string; label: string; target: string; title: string };
+
+/** Shared id hydration and server search for generated reference lookups. */
+export async function lookupReference(
+  db: Database,
+  reference: ModuleReference,
+  query: { search?: string; ids?: string },
+): Promise<Array<{ value: string; label: string }>> {
+  if (query.ids !== undefined) {
+    const requested = query.ids.split(",").filter(Boolean);
+    const ids = [...new Set(requested)];
+    if (requested.length > 200 || ids.some((id) => !/^[a-z0-9]{8}$/iu.test(id)))
+      throw new HttpError(422, "invalid", "Reference ids must be at most 200 public ids of 8 letters or digits.");
+    if (!ids.length) return [];
+    const rows = await db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("uuid", "in", ids).orderBy(reference.title).execute();
+    return rows.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
+  }
+  const search = query.search?.trim() ?? "";
+  if (search.length > 200) throw new HttpError(422, "invalid", "Reference search is limited to 200 characters.");
+  let rows = db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("deleted_at", "is", null).where("is_active", "=", true);
+  if (search) rows = rows.where(reference.title, "like", `%${search.replace(/[\\%_]/gu, "\\$&")}%`);
+  const found = await rows.orderBy(reference.title).limit(50).execute();
+  return found.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
+}
 
 /** A child module mounted under one field of its parent record. */
 export type ModuleLine = {
@@ -213,17 +239,10 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         schema: options.schema,
         can: (action) => ctx.can(permission(options.name, action)),
       });
-      for (const reference of options.references ?? []) {
+      for (const reference of options.references ?? [])
         app.get(`${path}/lookup/${reference.field}`, {
           preHandler: ctx.can(permission(reference.target, "view")),
-        }, async (request) => {
-          const query = (request.query as { search?: string }).search?.trim() ?? "";
-          let rows = ctx.db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("deleted_at", "is", null).where("is_active", "=", true);
-          if (query) rows = rows.where(reference.title, "like", `%${query.replace(/[\\%_]/gu, "\\$&")}%`);
-          const result = await rows.limit(50).execute();
-          return result.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
-        });
-      }
+        }, async (request) => lookupReference(ctx.db, reference, request.query as { search?: string; ids?: string }));
       options.routes?.({
         app,
         path,
@@ -259,8 +278,16 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 /** Wire inbound references once the app's complete module list has loaded. */
 export function connectModuleReferences(modules: ModuleDefinition<BaseRecord>[]) {
   for (const module of modules) module.incomingReferences.length = 0;
-  for (const source of modules) for (const reference of source.references) {
-    const target = modules.find((item) => item.name === reference.target);
-    if (target) target.incomingReferences.push({ field: reference.field, table: physicalTable(source.table), label: source.label });
-  }
+  const visited = new Set<ModuleDefinition<BaseRecord>>();
+  const connect = (source: ModuleDefinition<BaseRecord>) => {
+    if (visited.has(source)) return;
+    visited.add(source);
+    for (const reference of source.references) {
+      if (reference.field.includes(".")) continue;
+      const target = modules.find((item) => item.name === reference.target);
+      if (target) target.incomingReferences.push({ field: reference.field, table: physicalTable(source.table), label: source.label });
+    }
+    for (const line of source.lines) connect(line.module as ModuleDefinition<BaseRecord>);
+  };
+  for (const module of modules) connect(module);
 }

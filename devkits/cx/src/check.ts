@@ -444,6 +444,8 @@ export function checkApp(root: string, appSlug: string): number {
                 0,
                 field.type + " field " + field.name + " must use the configured UpsertForm field",
               );
+            if (field.type === "ref" && (!formText.includes("searchReference(") || !formText.includes("?ids=")))
+              add(form, 0, `ref lookup page is outdated; rerun cx make module ${appSlug} ${m} with --force`);
             const input = new RegExp(
               '<(?:input|select|textarea)\\b[^>]*\\bname\\s*=\\s*["\x27]' + field.name + '["\x27]',
               "u",
@@ -460,6 +462,14 @@ export function checkApp(root: string, appSlug: string): number {
           }
         };
         visit(module, new Set());
+      }
+      if ((module.fields ?? []).some((field) => field.type === "ref")) {
+        const list = join(appRoot, "web/src/modules", m, "list.page.tsx");
+        if (existsSync(list)) {
+          const listText = readFileSync(list, "utf8");
+          if (!listText.includes("?ids=") || !listText.includes("Not found") || !listText.includes("No access"))
+            add(list, 0, `ref list page is outdated; rerun cx make module ${appSlug} ${m} with --force`);
+        }
       }
     }
 

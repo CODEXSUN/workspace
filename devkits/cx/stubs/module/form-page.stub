@@ -36,6 +36,7 @@ function toApi(record: Record<string, unknown>, previous: Record<string, unknown
   }
   return result;
 }
+{{REF_LOOKUP_HELPERS}}
 
 const initialValues: Record<string, UpsertFormValue> = {
 {{INITIAL_VALUES}}
@@ -96,7 +97,7 @@ export function {{COMPONENT_NAME}}FormPage() {
       .get(id)
       .then((record) => {
         previous.current = record as unknown as Record<string, unknown>;
-        setValues({ ...initialValues, ...fromApi(previous.current, lineTree) } as Record<string, UpsertFormValue>);
+        setValues({ ...initialValues, ...fromApi(previous.current, lineTree) } as Record<string, UpsertFormValue>);{{REF_LOAD_SELECTED}}
       })
       .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load this {{SINGULAR_LOWER}}."));
   }, [editing, id]);

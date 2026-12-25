@@ -2,9 +2,7 @@ import { type EntityListColumn, ListPage, toast, useAuth } from "@codexsun/ui/we
 import { useCallback, useEffect, useState } from "react";
 {{REFERENCE_REQUEST_IMPORT}}import { type {{MODEL_NAME}}, {{CAMEL}}Api } from "./api.ts";{{REFERENCE_LABELS}}
 
-const columns: EntityListColumn<{{MODEL_NAME}}>[] = [
-{{LIST_COLUMNS}}
-];
+{{LIST_COLUMNS_TOP}}
 
 // Links stay inside the current desk (/app, /admin, /sa): base = path up to this module.
 const moduleBase = () => {
@@ -22,12 +20,12 @@ export function {{COMPONENT_NAME}}ListPage() {
   const [rows, setRows] = useState<{{MODEL_NAME}}[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");{{REFERENCE_SETUP}}
+{{LIST_COLUMNS_INNER}}
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      setRows((await {{CAMEL}}Api.list({ per_page: 500 })).items);
 {{REFERENCE_LOAD}}
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load {{ENTITY_LOWER}}.");

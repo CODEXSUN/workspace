@@ -47,3 +47,13 @@ test("ref fields use a single required or optional lookup value", () => {
   assert.equal(output.column, 'column.reference("shop_id", false)');
   assert.match(formParts(category, refsConfig).fields, /type: "autocomplete"/u);
 });
+
+test("refs inside line modules keep their field path for choices and hydration", () => {
+  const childWithRef: EntityConfig = { slug: "request-items", label: "Request Items", singular: "Request Item", kind: "module", lineOf: "requests", fields: [{ name: "client_id", type: "ref", ref: "clients", optional: true, unique: false }] };
+  const parentWithLine: EntityConfig = { ...parent, fields: [{ name: "items", type: "lines", sample: "request-items" }] };
+  const nestedConfig: AppConfig = { name: "demo", port: 5000, entities: [parentWithLine, childWithRef] };
+  const form = formParts(parentWithLine, nestedConfig);
+  assert.deepEqual(form.referenceFields, [{ field: "items.client_id", name: "client_id" }]);
+  assert.match(form.fields, /searchReference\("items.client_id"/u);
+  assert.match(form.fields, /refOptions\["items.client_id"\]/u);
+});
