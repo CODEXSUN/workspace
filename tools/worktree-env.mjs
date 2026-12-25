@@ -50,12 +50,30 @@ export function configuredPorts(entries) {
   });
 }
 
-export function portAvailable(port) {
+function bindAvailable(port, host) {
   return new Promise(resolve => {
     const server = createServer();
-    server.once("error", () => resolve(false));
-    server.listen({ port, exclusive: true }, () => server.close(() => resolve(true)));
+    server.once("error", error => resolve(host.includes(":") &&
+      ["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT", "ENODEV"].includes(error.code)));
+    server.listen({ port, host, exclusive: true, ipv6Only: host.includes(":") }, () => server.close(() => resolve(true)));
   });
+}
+
+export async function portAvailable(port) {
+  for (const host of ["127.0.0.1", "0.0.0.0", "::1", "::"]) {
+    if (!(await bindAvailable(port, host))) return false;
+  }
+  return true;
+}
+
+export async function allocatePortPair(used, available = portAvailable, start = 20000) {
+  for (let port = start; port < 65535; port++) {
+    if (used.has(port) || used.has(port + 1)) continue;
+    if (!(await available(port)) || !(await available(port + 1))) continue;
+    used.add(port); used.add(port + 1);
+    return port;
+  }
+  throw new Error("No free development port pair found");
 }
 
 /** Reserve across the entire add operation, including ports allocated for earlier apps. */
@@ -72,11 +90,22 @@ export async function planEnv(text, mainName, worktree, used, available = portAv
   const entries = envEntries(text), values = new Map(), ports = new Map();
   if (entries.has("DB_NAME")) values.set("DB_NAME", databaseName(mainName, worktree));
   for (const [key, old] of configuredPorts(entries)) {
-    const next = await allocatePort(used, available);
+    const paired = key === "WEB_PORT" && values.has("PORT") && old === Number(entries.get("PORT")?.value) + 1;
+    const next = paired ? values.get("PORT") + 1
+      : key === "PORT" ? await allocatePortPair(used, available) : await allocatePort(used, available);
     values.set(key, next);
     if (!ports.has(old)) ports.set(old, next);
   }
-  return { text: rewriteEnv(text, values, ports), values, ports };
+  let rewritten = rewriteEnv(text, values, ports);
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  if (entries.has("BACKUP_DIR")) {
+    rewritten = rewritten.replace(assignment, (all, prefix, key, raw, suffix, end) =>
+      key === "BACKUP_DIR" ? `${prefix}${suffix}${end}` : all);
+  } else {
+    rewritten += `${rewritten && !rewritten.endsWith("\n") ? newline : ""}BACKUP_DIR=${newline}`;
+  }
+  rewritten = `# Set a private BACKUP_DIR before running backups${newline}${rewritten}`;
+  return { text: rewritten, values, ports };
 }
 
 /** Copy once. An existing file is inspected for a shared database and left intact. */
@@ -95,13 +124,7 @@ export async function createWorktreeEnv(source, target, worktree, used, availabl
   return { kind: "created", ...plan };
 }
 
-/** Update the literal Vite ports used by existing apps in the newly created worktree. */
-export async function rewriteWebConfig(text, ports, used, available = portAvailable) {
-  const match = /\bport\s*:\s*(\d+)(\s*\+\s*1)?\b/.exec(text);
-  if (match) {
-    const old = Number(match[1]) + (match[2] ? 1 : 0);
-    if (!ports.has(old)) ports.set(old, await allocatePort(used, available));
-    text = text.replace(match[0], match[0].replace(/\d+(?:\s*\+\s*1)?$/, String(ports.get(old))));
-  }
-  return replacePortUrls(text, ports);
+/** Fixed Vite ports or proxy targets still refer to the main server. */
+export function hasFixedWebPort(text) {
+  return /\bport\s*:\s*\d+|https?:\/\/(?:127\.0\.0\.1|localhost):\d+/i.test(text);
 }

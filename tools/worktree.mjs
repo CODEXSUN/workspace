@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Create a buildable worktree for the root and its nested repositories.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configuredPorts, createWorktreeEnv, envEntries, rewriteWebConfig } from "./worktree-env.mjs";
+import { configuredPorts, createWorktreeEnv, envEntries, hasFixedWebPort } from "./worktree-env.mjs";
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -94,10 +94,8 @@ async function add(name) {
     }
     if (plan.kind === "missing") continue;
     console.log(`    created ${to}${plan.values.has("DB_NAME") ? ` (DB_NAME=${plan.values.get("DB_NAME")})` : ""}`);
-    for (const file of configPaths(target)) {
-      const before = read(file), after = await rewriteWebConfig(before, plan.ports, used);
-      if (after !== before) { writeFileSync(file, after); console.log(`    updated ports in ${file}`); }
-    }
+    for (const file of configPaths(target))
+      if (hasFixedWebPort(read(file))) console.warn(`  WARNING: ${file}: web:dev here still talks to the main server`);
   }
   console.log(`\nNext: cd worktree\\${name} && pnpm install && pnpm -r --if-present typecheck`);
   console.log("Start the app to create its database and run migrations. Platform apps seed the first desk logins from the SA/ADMIN/USER settings in .env on first start.");
