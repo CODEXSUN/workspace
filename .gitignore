@@ -40,3 +40,12 @@ report*.md
 
 # which setup profile this machine uses (pnpm setup:dev)
 .dev-profile.json
+
+/apps/texlyn/
+/apps/logic3s/
+/apps/billing/
+/apps/crm/
+/apps/abconnect/
+/apps/aaran/
+/apps/digiter/
+/apps/ecommerce/
