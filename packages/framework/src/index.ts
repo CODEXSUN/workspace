@@ -28,6 +28,7 @@ export {
 export { COMMON_COLUMNS, createTable, dropTable } from "./database/create-table.ts";
 export { dropColumns, extendTable } from "./database/extend-table.ts";
 export {
+  acceptMigration,
   freshDatabase,
   type Migration,
   type MigrationState,

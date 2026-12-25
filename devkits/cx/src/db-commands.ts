@@ -9,6 +9,7 @@ import { fail, slug } from "./core/text.ts";
 const COMMANDS: Record<string, string> = {
   migrate: "migrate",
   "migrate:status": "status",
+  "migrate:accept": "accept",
   "migrate:rollback": "rollback",
   "migrate:fresh": "fresh",
   "db:prefix": "prefix",

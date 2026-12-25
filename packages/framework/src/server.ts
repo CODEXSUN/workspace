@@ -67,7 +67,13 @@ export async function startServer({
     console.error(`  x ${name}: database ${env.DB_NAME} not ready`);
     process.exit(1);
   }
-  const ran = await runMigrations(db, migrations);
+  let ran: string[];
+  try {
+    ran = await runMigrations(db, migrations, { production: env.NODE_ENV === "production" });
+  } catch (error) {
+    await db.destroy();
+    throw error;
+  }
 
   const app = await createApp({
     env,

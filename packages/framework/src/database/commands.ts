@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { loadEnv } from "../env.ts";
 import { createDatabase, type Database, ensureDatabase, sql } from "./connection.ts";
 import {
+  acceptMigration,
   freshDatabase,
   type Migration,
   migrationStatus,
@@ -14,6 +15,7 @@ import { PREFIX_RULE, setTablePrefix } from "./prefix.ts";
 const USAGE = `Database commands (run from the app folder, or pnpm cx migrate … <app>):
   migrate                     run pending migrations (one new batch)
   status                      every migration: ran / pending, batch, can roll back
+  accept <name>               record a reviewed checksum (development only)
   rollback [--step N]         undo the last batch, or the last N migrations
   fresh                       development only: drop every table, run all again (with sample data)
   prefix <xx|none>            rename this app's tables to a new prefix (tl → tl_orders) and save it in .env
@@ -39,9 +41,14 @@ export async function runDatabaseCommand({
   setTablePrefix(env.DB_PREFIX);
   if (
     command === "help" ||
-    !["migrate", "status", "rollback", "fresh", "prefix", "reference"].includes(command)
+    !["migrate", "status", "accept", "rollback", "fresh", "prefix", "reference"].includes(command)
   ) {
     console.log(USAGE);
+    return;
+  }
+  if (command === "accept" && env.NODE_ENV === "production") {
+    console.error("  x migrate:accept is unavailable in production.");
+    process.exitCode = 1;
     return;
   }
   if (
@@ -63,8 +70,12 @@ export async function runDatabaseCommand({
   await ensureDatabase(env);
   const db = createDatabase(env);
   try {
-    if (command === "migrate") report("ran", await runMigrations(db, migrations));
+    if (command === "migrate") report("ran", await runMigrations(db, migrations, { production: env.NODE_ENV === "production" }));
     if (command === "status") printStatus(await migrationStatus(db, migrations));
+    if (command === "accept") {
+      await acceptMigration(db, migrations, rest[0] ?? "", false);
+      console.log(`  ok accepted ${rest[0]}`);
+    }
     if (command === "rollback") {
       const at = rest.indexOf("--step");
       const step = at >= 0 ? Number(rest[at + 1]) : undefined;
@@ -94,7 +105,7 @@ function report(what: string, names: string[]) {
 
 function printStatus(rows: Awaited<ReturnType<typeof migrationStatus>>) {
   for (const row of rows) {
-    const state = row.ran ? `ran   batch ${row.batch}` : "pending      ";
+    const state = row.state === "ran" ? `ran batch ${row.batch}` : row.state;
     const back = row.reversible ? "can roll back" : "no down step ";
     console.log(`  ${state}  ${back}  ${row.name}${row.known ? "" : "  (not in code any more)"}`);
   }
