@@ -484,7 +484,22 @@ export async function makeModule(
     REFERENCE_REQUEST_IMPORT: fields.some((field) => field.type === "ref") ? 'import { request } from "@codexsun/contracts";\n' : "",
     REFERENCE_LABELS: "",
     REFERENCE_SETUP: fields.some((field) => field.type === "ref") ? `\n  const [referenceLabels, setReferenceLabels] = useState<Record<string, Record<string, string> | "NO_ACCESS">>({});` : "",
-    REFERENCE_LOAD: fields.some((field) => field.type === "ref") ? `\n      const pageRows = (await ${camel(entitySlug)}Api.list({ per_page: 200 })).items;\n      setRows(pageRows);\n      const names = await Promise.all(${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}.map(async (field) => {\n        const ids = [...new Set(pageRows.map((record) => String(record[field as keyof ${pascal(singular)}] ?? "")).filter(Boolean))];\n        if (!ids.length) return [field, {}] as const;\n        try {\n          const options = await request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${encodeURIComponent(field)}?ids=\${ids.join(",")}\`);\n          return [field, Object.fromEntries(options.map((option) => [option.value, option.label]))] as const;\n        } catch (cause) {\n          if (cause && typeof cause === "object" && "status" in cause && cause.status === 403) return [field, "NO_ACCESS"] as const;\n          throw cause;\n        }\n      }));\n      setReferenceLabels(Object.fromEntries(names));` : `setRows((await ${camel(entitySlug)}Api.list({ per_page: 500 })).items);`,
+    REFERENCE_LOAD: fields.some((field) => field.type === "ref") ? `
+      const pageRows = (await ${camel(entitySlug)}Api.list({ per_page: 500 })).items;
+      setRows(pageRows);
+      const names = await Promise.all(${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}.map(async (field) => {
+        const ids = [...new Set(pageRows.map((record) => String(record[field as keyof ${pascal(singular)}] ?? "")).filter(Boolean))];
+        if (!ids.length) return [field, {}] as const;
+        try {
+          const batches = Array.from({ length: Math.ceil(ids.length / 200) }, (_, index) => ids.slice(index * 200, (index + 1) * 200));
+          const options = (await Promise.all(batches.map((batch) => request<{ value: string; label: string }[]>(\`/api/${entitySlug}/lookup/\${encodeURIComponent(field)}?ids=\${batch.join(",")}\`)))).flat();
+          return [field, Object.fromEntries(options.map((option) => [option.value, option.label]))] as const;
+        } catch (cause) {
+          if (cause && typeof cause === "object" && "status" in cause && cause.status === 403) return [field, "NO_ACCESS"] as const;
+          throw cause;
+        }
+      }));
+      setReferenceLabels(Object.fromEntries(names));` : `setRows((await ${camel(entitySlug)}Api.list({ per_page: 500 })).items);`,
     FORM_FIELDS: fields
       .filter((field) => field.type !== "lines" && field.type !== "ticks")
       .map((field) => {
