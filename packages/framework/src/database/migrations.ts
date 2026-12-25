@@ -9,7 +9,14 @@ export type MigrationStep = (db: MigrationDb) => Promise<void>;
  * back: it runs, but `rollback` refuses to pass it. Never edit a migration after it has run; add a new one.
  */
 export type Migration =
-  MigrationStep | { up: MigrationStep; down?: MigrationStep; source?: string };
+  | MigrationStep
+  | {
+      up: MigrationStep;
+      down?: MigrationStep;
+      source?: string;
+      /** A draft runs only through an explicit development migrate command. */
+      draft?: boolean;
+    };
 
 /** One line of `migrate:status`. */
 export type MigrationState = {
@@ -19,13 +26,17 @@ export type MigrationState = {
   reversible: boolean;
   known: boolean;
   watched: boolean;
-  state: "ran" | "pending" | "changed after it ran" | "unknown";
+  draft: boolean;
+  ranAsDraft: boolean;
+  state: "ran" | "pending" | "draft" | "ran as draft" | "changed after it ran" | "unknown";
 };
 
 const upOf = (migration: Migration): MigrationStep =>
   typeof migration === "function" ? migration : migration.up;
 const downOf = (migration: Migration | undefined): MigrationStep | undefined =>
   migration && typeof migration !== "function" ? migration.down : undefined;
+const isDraft = (migration: Migration | undefined) =>
+  Boolean(migration && typeof migration !== "function" && migration.draft);
 
 /** cx_migrations: which migration ran, in which batch (one batch per run), and when. */
 async function ensureLedger(db: Database): Promise<void> {
@@ -35,6 +46,7 @@ async function ensureLedger(db: Database): Promise<void> {
     .addColumn("name", "varchar(190)", (column) => column.primaryKey())
     .addColumn("batch", "integer", (column) => column.notNull().defaultTo(1))
     .addColumn("checksum", "varchar(66)")
+    .addColumn("ran_as_draft", "boolean", (column) => column.notNull().defaultTo(false))
     .addColumn("ran_at", "timestamp", (column) =>
       column.notNull().defaultTo(sql`CURRENT_TIMESTAMP`),
     )
@@ -50,14 +62,23 @@ async function ensureLedger(db: Database): Promise<void> {
       .execute();
   if (ledger && !ledger.columns.some((column) => column.name === "checksum"))
     await db.schema.alterTable("cx_migrations").addColumn("checksum", "varchar(66)").execute();
+  if (ledger && !ledger.columns.some((column) => column.name === "ran_as_draft"))
+    await db.schema
+      .alterTable("cx_migrations")
+      .addColumn("ran_as_draft", "boolean", (column) => column.notNull().defaultTo(false))
+      .execute();
 }
 
 async function ledgerRows(db: Database) {
-  const rows = await db.selectFrom("cx_migrations").select(["name", "batch", "checksum"]).execute();
+  const rows = await db
+    .selectFrom("cx_migrations")
+    .select(["name", "batch", "checksum", "ran_as_draft"])
+    .execute();
   return rows.map((row) => ({
     name: String(row.name),
     batch: Number(row.batch),
     checksum: row.checksum == null ? null : String(row.checksum),
+    ranAsDraft: Boolean(row.ran_as_draft),
   }));
 }
 
@@ -81,8 +102,10 @@ const isSeedMigration = (name: string) => /^9\d{2}_seed_/u.test(name);
 export async function runMigrations(
   db: Database,
   migrations: Record<string, Migration>,
-  options: { production?: boolean } = {},
+  options: { production?: boolean; allowDrafts?: boolean } = {},
 ): Promise<string[]> {
+  const production = options.production ?? process.env.NODE_ENV === "production";
+  const allowDrafts = options.allowDrafts ?? false;
   await ensureLedger(db);
   const rows = await ledgerRows(db);
   const changed = changedNames(rows, migrations);
@@ -93,22 +116,57 @@ export async function runMigrations(
     );
   const changedMigrations = changed.filter((name) => !isSeedMigration(name));
   if (changedMigrations.length) {
-    const message = `Migrations changed after they ran: ${changedMigrations.join(", ")}. Write a new migration, roll back and migrate again, or check the database and use migrate:accept.`;
-    if (options.production ?? process.env.NODE_ENV === "production") console.error(message);
+    const changedDrafts = changedMigrations.filter(
+      (name) => rows.find((row) => row.name === name)?.ranAsDraft,
+    );
+    const draftHelp = changedDrafts.length
+      ? ` A migration run as a draft changed: roll it back, then run pnpm cx migrate <app> again (${changedDrafts.join(", ")}).`
+      : "";
+    const message = `Migrations changed after they ran: ${changedMigrations.join(", ")}. Write a new migration, roll back and migrate again, or check the database and use migrate:accept.${draftHelp}`;
+    if (production) console.error(message);
     else throw new Error(message);
+  }
+  const draftNames = Object.keys(migrations)
+    .filter((name) => isDraft(migrations[name]))
+    .sort();
+  if (draftNames.length && production)
+    console.error(`Draft migrations are not run in production: ${draftNames.join(", ")}.`);
+  else if (draftNames.length && !allowDrafts) {
+    const noun = draftNames.length === 1 ? "draft migration" : "draft migrations";
+    const verb =
+      draftNames.length === 1
+        ? "Finish it, remove draft"
+        : "Finish them and remove their draft fields";
+    console.warn(
+      `${draftNames.length} ${noun} waiting: ${draftNames.join(", ")}. ${verb}, or run pnpm cx migrate <app>`,
+    );
   }
   const applied = new Set(rows.map((row) => row.name));
   const batch = Math.max(0, ...rows.map((row) => row.batch)) + 1;
   const ran: string[] = [];
+  let behindDraft = false;
   for (const name of Object.keys(migrations).sort()) {
     const migration = migrations[name];
-    if (applied.has(name) || !migration) continue;
+    if (!migration) continue;
+    if (isDraft(migration)) {
+      if (production || !allowDrafts) {
+        if (!production) behindDraft = true;
+        continue;
+      }
+    }
+    if (!production && !allowDrafts && behindDraft) continue;
+    if (applied.has(name)) continue;
     // Note: MariaDB commits table changes (CREATE/ALTER) at once; the transaction keeps data steps together.
     await db.transaction().execute(async (trx) => {
       await upOf(migration)(trx);
       await trx
         .insertInto("cx_migrations")
-        .values({ name, batch, checksum: migrationChecksum(migration, name) ?? null })
+        .values({
+          name,
+          batch,
+          checksum: migrationChecksum(migration, name) ?? null,
+          ran_as_draft: Boolean(isDraft(migration) && allowDrafts && !production),
+        })
         .execute();
     });
     ran.push(name);
@@ -129,11 +187,15 @@ export async function migrationStatus(
       migration = migrations[name];
     const checksum = row && migration ? migrationChecksum(migration, name) : undefined;
     const state = !row
-      ? "pending"
+      ? isDraft(migration)
+        ? "draft"
+        : "pending"
       : !row.checksum || !row.checksum.startsWith("3:") || !checksum
         ? "unknown"
         : row.checksum === checksum
-          ? "ran"
+          ? row.ranAsDraft
+            ? "ran as draft"
+            : "ran"
           : "changed after it ran";
     return {
       name,
@@ -142,6 +204,8 @@ export async function migrationStatus(
       reversible: Boolean(downOf(migrations[name])),
       known: name in migrations,
       watched: Boolean(checksum),
+      draft: isDraft(migration),
+      ranAsDraft: row?.ranAsDraft ?? false,
       state,
     };
   });

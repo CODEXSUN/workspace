@@ -476,12 +476,23 @@ export function checkApp(root: string, appSlug: string): number {
       /(?:\.migration|\.seed)\.ts$/u.test(file) || /[\\/]migrations[\\/].+\.ts$/u.test(file),
   )) {
     const content = readFileSync(path, "utf8");
-    if (!hasWatchedMigrations(path, content))
+    const declarations = migrationDeclarations(path, content);
+    if (!hasWatchedMigrations(declarations))
       warnings.push({
         file: rel(path),
         line: 0,
         rule: "migration source is not watched; run pnpm cx migrate:watch <app>",
       });
+    for (const { name, object } of declarations) {
+      const draft = object.properties.find(
+        (property) =>
+          ts.isPropertyAssignment(property) &&
+          ts.isIdentifier(property.name) &&
+          property.name.text === "draft" &&
+          property.initializer.kind === ts.SyntaxKind.TrueKeyword,
+      );
+      if (draft) add(path, 0, `unfinished draft migration ${name} — finish it and remove draft`);
+    }
   }
   for (const item of warnings) console.log(`WARN     ${item.file}  ${item.rule}`);
   for (const item of issues)
@@ -492,7 +503,7 @@ export function checkApp(root: string, appSlug: string): number {
   return issues.length;
 }
 
-function hasWatchedMigrations(path: string, content: string): boolean {
+function migrationDeclarations(path: string, content: string) {
   const file = ts.createSourceFile(path, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const declarations: Array<{ name: string; object: ts.ObjectLiteralExpression }> = [];
   for (const statement of file.statements) {
@@ -514,6 +525,10 @@ function hasWatchedMigrations(path: string, content: string): boolean {
         declarations.push({ name: declaration.name.text, object: declaration.initializer });
     }
   }
+  return declarations;
+}
+
+function hasWatchedMigrations(declarations: ReturnType<typeof migrationDeclarations>): boolean {
   return (
     declarations.length > 0 &&
     declarations.every(({ name, object }) =>

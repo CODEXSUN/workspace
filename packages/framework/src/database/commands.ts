@@ -13,8 +13,8 @@ import {
 import { PREFIX_RULE, setTablePrefix } from "./prefix.ts";
 
 const USAGE = `Database commands (run from the app folder, or pnpm cx migrate … <app>):
-  migrate                     run pending migrations (one new batch)
-  status                      every migration: ran / pending, batch, can roll back
+  migrate                     explicitly run pending migrations, including drafts (one new batch)
+  status                      every migration: ran / draft / pending, batch, can roll back
   accept <name>               record a reviewed checksum (development only)
   rollback [--step N]         undo the last batch, or the last N migrations
   fresh                       development only: drop every table, run all again (with sample data)
@@ -70,7 +70,14 @@ export async function runDatabaseCommand({
   await ensureDatabase(env);
   const db = createDatabase(env);
   try {
-    if (command === "migrate") report("ran", await runMigrations(db, migrations, { production: env.NODE_ENV === "production" }));
+    if (command === "migrate")
+      report(
+        "ran",
+        await runMigrations(db, migrations, {
+          production: env.NODE_ENV === "production",
+          allowDrafts: true,
+        }),
+      );
     if (command === "status") printStatus(await migrationStatus(db, migrations));
     if (command === "accept") {
       await acceptMigration(db, migrations, rest[0] ?? "", false);
@@ -105,7 +112,8 @@ function report(what: string, names: string[]) {
 
 function printStatus(rows: Awaited<ReturnType<typeof migrationStatus>>) {
   for (const row of rows) {
-    const state = row.state === "ran" ? `ran batch ${row.batch}` : row.state;
+    const state =
+      row.state === "ran" ? `ran batch ${row.batch}${row.draft ? " (draft)" : ""}` : row.state;
     const back = row.reversible ? "can roll back" : "no down step ";
     console.log(`  ${state}  ${back}  ${row.name}${row.known ? "" : "  (not in code any more)"}`);
   }

@@ -120,6 +120,24 @@ test("check requires shared print components and rejects local print styles", ()
   }
 });
 
+test("check fails while a migration remains marked as a draft", () => {
+  const f = fixture();
+  try {
+    f.put(
+      "api/src/modules/request/request.migration.ts",
+      'export const requestMigration: Migration = { draft: true, source: import.meta.url + "#requestMigration", up: async () => {}, down: async () => {} };',
+    );
+    const result = f.check();
+    assert.match(
+      result.logs,
+      /FAIL\s+apps\/demo\/api\/src\/modules\/request\/request\.migration\.ts.*unfinished draft migration requestMigration/u,
+    );
+    assert.ok(result.count > 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check accepts nested lines and standalone tick references", () => {
   const f = fixture();
   try {
