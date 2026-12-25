@@ -147,6 +147,18 @@ test("check accepts nested lines and standalone tick references", () => {
   }
 });
 
+test("check warns when a desk shell keeps its own greeting function", () => {
+  const f = fixture();
+  try {
+    f.put("web/src/desks/desk-shell.tsx", "function greeting(hour = new Date().getHours()) { return hour < 12 ? 'Good morning' : 'Good evening'; }");
+    const result = f.check();
+    assert.equal(result.count, 0);
+    assert.match(result.logs, /WARN\s+apps\/demo\/web\/src\/desks\/desk-shell\.tsx\s+desk-shell has its own greeting/u);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check rejects app-owned WorkspaceCanvas and list-page widths", () => {
   const f = fixture();
   try {

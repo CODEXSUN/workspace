@@ -3,6 +3,7 @@ import {
   AppSettingsPage,
   Button,
   MainLayout,
+  OverviewTop,
   type MainLayoutNavigationSection,
   poweredByLabel,
   UpsertFormSave,
@@ -96,23 +97,21 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   );
 }
 
-function greeting(hour = new Date().getHours()) {
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
-
 /** Overview: greeting by time of day + a random quote of the day from data/quotes.json (new one on each load). */
 function OverviewPage() {
   const { user } = useAuth();
   const [quote] = useState(() => quotes.quotes[Math.floor(Math.random() * quotes.quotes.length)] ?? "");
   return (
-    <section data-cx="desk.overview" className="grid gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">
-        {greeting()}, {user?.name ?? "User"}
-      </h1>
-      <p data-cx="desk.quote" className="text-sm text-muted-foreground">
-        {quote}
-      </p>
-    </section>
+    <OverviewTop
+      name={user?.name ?? "User"}
+      subtitle={quote}
+      counters={[
+        { id: "waiting", label: "Waiting", value: null, tone: "waiting" },
+        { id: "stuck", label: "Stuck", value: null, tone: "stuck" },
+        { id: "working", label: "Working now", value: null, tone: "working" },
+        { id: "done", label: "Done today", value: null, tone: "done" },
+      ]}
+    />
   );
 }
 

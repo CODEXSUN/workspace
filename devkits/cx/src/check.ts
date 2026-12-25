@@ -113,6 +113,14 @@ export function checkApp(root: string, appSlug: string): number {
   const add = (path: string, line: number, rule: string) =>
     issues.push({ file: rel(path), line, rule });
 
+  const deskShell = join(appRoot, "web/src/desks/desk-shell.tsx");
+  if (existsSync(deskShell)) {
+    const lines = readFileSync(deskShell, "utf8").split(/\r?\n/u);
+    const index = lines.findIndex((line) => /^\s*(?:function\s+greeting\b|(?:const|let)\s+greeting\s*=)/u.test(line));
+    if (index >= 0)
+      warnings.push({ file: rel(deskShell), line: index + 1, rule: "desk-shell has its own greeting; use the shared OverviewTop block" });
+  }
+
   /** Runs a line rule over a file; lines marked `cx-allow:` are listed instead of failing. */
   const scan = (path: string, test: (line: string, index: number) => string | undefined) => {
     if (!existsSync(path)) return;
@@ -563,7 +571,7 @@ export function checkApp(root: string, appSlug: string): number {
   for (const item of issues)
     console.log(`FAIL     ${item.file}${item.line ? `:${item.line}` : ""}  ${item.rule}`);
   console.log(
-    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} migration file(s) not watched${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
+    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} warning(s)${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
   );
   return issues.length;
 }
