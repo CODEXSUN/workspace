@@ -6,7 +6,9 @@ import { column, createTable, dropTable, extendTable, type Migration } from "@co
  * For later changes add a new migration; never edit one that has run.
  */
 export const {{CAMEL}}Migration: Migration = {
-  source: import.meta.url + "#migration",
+  // Complete the migration, then remove draft before relying on it.
+  draft: true,
+  source: import.meta.url + "#{{CAMEL}}Migration",
   up: async (db) => {
     await extendTable(db, "{{TABLE}}", [
 {{COLUMN_SPECS}}

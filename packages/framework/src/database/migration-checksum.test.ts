@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { migrationChecksum } from "./migration-checksum.ts";
 import type { Migration } from "./migrations.ts";
 
@@ -60,6 +60,26 @@ export const secondMigration = { source: import.meta.url + "#secondMigration", u
     assert.notEqual(migrationChecksum(first, "001_first"), firstHash, "used helpers are included");
     assert.equal(migrationChecksum(watched(path, "missingExport"), "003_missing"), undefined);
     assert.equal(migrationChecksum({ up: async () => {} }, "004_function"), undefined);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the draft marker is not part of a migration checksum", () => {
+  const dir = mkdtempSync(join(tmpdir(), "migration-draft-checksum-"));
+  const path = join(dir, "draft.migration.ts");
+  try {
+    const marked = `export const draftMigration = { draft: true, source: import.meta.url + "#draftMigration", up: async db => db.add("id") };\n`;
+    writeFileSync(path, marked);
+    const migration = watched(path, "draftMigration");
+    const checksum = migrationChecksum(migration, "002_draft");
+    writeFileSync(path, marked.replace("draft: true, ", ""));
+    assert.equal(migrationChecksum(migration, "002_draft"), checksum);
+    writeFileSync(
+      path,
+      marked.replace('db.add("id")', 'db.add("id", "label")').replace("draft: true, ", ""),
+    );
+    assert.notEqual(migrationChecksum(migration, "002_draft"), checksum);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -219,6 +219,32 @@ function migrationDeclaration(
   return undefined;
 }
 
+function canonicalMigrationDeclaration(declaration: ts.VariableDeclaration): unknown {
+  if (!declaration.initializer || !ts.isObjectLiteralExpression(declaration.initializer))
+    return canonical(declaration);
+  const properties = declaration.initializer.properties.filter((property) => {
+    if (!ts.isPropertyAssignment(property)) return true;
+    return !(
+      (ts.isIdentifier(property.name) && property.name.text === "draft") ||
+      (ts.isStringLiteral(property.name) && property.name.text === "draft")
+    );
+  });
+  const object = [
+    ts.SyntaxKind[declaration.initializer.kind],
+    undefined,
+    undefined,
+    undefined,
+    properties.map((property) => canonical(property)),
+  ];
+  return [
+    ts.SyntaxKind[declaration.kind],
+    undefined,
+    undefined,
+    undefined,
+    [canonical(declaration.name), object],
+  ];
+}
+
 function dataFile(path: string, baseDir: string): boolean {
   return (
     dirname(path) === baseDir &&
@@ -327,7 +353,9 @@ function migrationSyntax(path: string, exportName: string, baseDir: string): unk
       }
     }
   }
-  const nodes = [...reachable].map((node) => canonical(node));
+  const nodes = [...reachable].map((node) =>
+    node === declaration ? canonicalMigrationDeclaration(declaration) : canonical(node),
+  );
   const importRows = [...usedImports.entries()]
     .map(([local, entry]) => [local, entry.kind, entry.imported, entry.moduleName])
     .sort((a, b) => String(a[0]).localeCompare(String(b[0])));

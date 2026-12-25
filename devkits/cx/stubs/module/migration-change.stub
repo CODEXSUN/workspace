@@ -10,6 +10,8 @@ const columns: ColumnSpec[] = [
 ];
 
 export const migration: Migration = {
+  // Complete the migration, then remove draft before relying on it.
+  draft: true,
   source: import.meta.url + "#migration",
   up: (db) => extendTable(db, "{{TABLE}}", columns),
   down: (db) =>
