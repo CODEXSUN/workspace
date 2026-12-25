@@ -68,6 +68,13 @@ test("detects a port held by a running server", async () => {
   }
 });
 
+test("detects a server that listens on all addresses without a host", async () => {
+  const server = createServer();
+  await new Promise(resolve => server.listen(0, resolve));
+  try { assert.equal(await portAvailable(server.address().port), false); }
+  finally { await new Promise(resolve => server.close(resolve)); }
+});
+
 test("allocates and reserves both adjacent ports", async () => {
   const used = new Set([20000]);
   assert.equal(await allocatePortPair(used, async port => port !== 20002), 20003);

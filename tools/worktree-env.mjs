@@ -50,12 +50,12 @@ export function configuredPorts(entries) {
   });
 }
 
-function bindAvailable(port, host) {
+function bindAvailable(port, host, ipv6Only = host.includes(":")) {
   return new Promise(resolve => {
     const server = createServer();
     server.once("error", error => resolve(host.includes(":") &&
       ["EAFNOSUPPORT", "EADDRNOTAVAIL", "EPROTONOSUPPORT", "ENODEV"].includes(error.code)));
-    server.listen({ port, host, exclusive: true, ipv6Only: host.includes(":") }, () => server.close(() => resolve(true)));
+    server.listen({ port, host, exclusive: true, ipv6Only }, () => server.close(() => resolve(true)));
   });
 }
 
@@ -63,7 +63,8 @@ export async function portAvailable(port) {
   for (const host of ["127.0.0.1", "0.0.0.0", "::1", "::"]) {
     if (!(await bindAvailable(port, host))) return false;
   }
-  return true;
+  // A server without a host listens on "::" for both families; only the same kind of bind sees it on Windows.
+  return bindAvailable(port, "::", false);
 }
 
 export async function allocatePortPair(used, available = portAvailable, start = 20000) {
