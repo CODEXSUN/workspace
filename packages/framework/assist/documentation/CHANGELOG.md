@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.2
+
+- `Service.guardLocked(action, current, actor, db, values)`: a module can refuse an update, delete or restore after the record is locked and before anything is written (owner, already sent, approved).
+
 ## Unreleased
 
 - Fix: rolling back to an older version failed (MariaDB 1906) on modules with a unique field, because the generated `<field>_live` column was written back. Generated columns are now never written and never sent to the browser or into new history lines.

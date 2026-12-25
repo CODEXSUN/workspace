@@ -33,6 +33,19 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
   private syncFiles(db: import("../database/connection.ts").MigrationDb, uuid: string, record: Values, actor: Actor, previous?: Values) {
     return syncPrivateFiles(db, this.deps.moduleName ?? this.deps.repo.name, uuid, this.deps.schema, this.deps.lines ?? [], record, actor, previous);
   }
+  /**
+   * Last check before a change is written: runs in the same transaction, after the record is locked.
+   * Override it for rules that depend on the present state (owner of the record, already sent, approved)
+   * and throw an HttpError to refuse. New files join a record only through update, so they are covered too.
+   */
+  protected async guardLocked(
+    _action: "update" | "delete" | "restore",
+    _current: T,
+    _actor: Actor,
+    _db: import("../database/connection.ts").MigrationDb,
+    _values?: Readonly<Values>,
+  ): Promise<void> {}
+
   list(query: ListQuery): Promise<ListResult<T>> {
     return this.deps.repo.list(query);
   }
@@ -97,6 +110,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
+      await this.guardLocked("update", locked, actor, db, input as Values);
       await this.validateReferences(values, locked as unknown as Values, db);
       if (!this.deps.lines?.length) {
         const { deleted_at: _deleted, ...before } = locked;
@@ -133,6 +147,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     await this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
+      await this.guardLocked("delete", locked, actor, db);
       await this.ensureNotReferenced(uuid, db);
       if (!this.deps.lines?.length) {
         if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
@@ -154,6 +169,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.inTransaction(actor, async (repo, log, db) => {
       const current = await repo.lock(uuid, true);
       if (!current) throw this.notFound();
+      await this.guardLocked("restore", current, actor, db);
       let values: Values = {};
       let snapshot: Values | undefined;
       if (version) {
