@@ -4,6 +4,8 @@ import {
   Button,
   MainLayout,
   OverviewTop,
+  ProfilePage,
+  ProfileSaveButton,
   type MainLayoutNavigationSection,
   poweredByLabel,
   UpsertFormSave,
@@ -26,6 +28,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   const page = desk.pages.find((item) => inner === item.path || inner.startsWith(`${item.path}/`));
   // Every desk has Settings (theme, palette, density) from the footer button, even if its menu does not list it.
   const settings = inner === "/settings";
+  const profile = inner === "/profile";
   const route = resolveGeneratedRoute(inner, desk.key);
   const go = (to: string) => () => navigate(`${desk.base}${to}` || "/");
 
@@ -38,14 +41,16 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       .map((item) => ({ label: item.label, icon: item.icon, active: item === page, onSelect: go(item.path) })),
   }));
 
-  const selected = settings ? "Settings" : (page?.label ?? OVERVIEW);
+  const selected = profile ? "Profile" : settings ? "Settings" : (page?.label ?? OVERVIEW);
   const formMode = route?.kind === "form";
   const breadcrumbs = [
     { label: desk.title, href: desk.base || "/" },
-    ...(settings ? [{ label: "Settings" }] : page ? [{ label: page.label }] : []),
+    ...(profile ? [{ label: "Profile" }] : settings ? [{ label: "Settings" }] : page ? [{ label: page.label }] : []),
     ...(formMode && route ? [{ label: route.id ? "Edit" : `New ${route.entity.singular}` }] : []),
   ];
-  const actions = route
+  const actions = profile ? (
+    <ProfileSaveButton saving={auth.busy} />
+  ) : route
     ? formMode
       ? <UpsertFormSave formId={`${route.entity.slug}-form`} />
       : (
@@ -66,6 +71,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       workspaceTitle={OVERVIEW}
       onOverviewSelect={go("")}
       onSettingsSelect={go("/settings")}
+      onProfile={go("/profile")}
       user={{
         name: auth.user?.name ?? "User",
         email: auth.user?.email ?? "",
@@ -79,7 +85,9 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       versionLabel={`v${__APP_VERSION__}`}
     >
       <WorkspaceCanvas>
-        {settings ? (
+        {profile && auth.user ? (
+          <ProfilePage user={auth.user} onSave={auth.updateProfile} saving={auth.busy} />
+        ) : settings ? (
           <AppSettingsPage />
         ) : route ? (
           formMode ? (
