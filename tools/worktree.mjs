@@ -24,6 +24,8 @@ const STACKS = {
   ecommerce: ["apps/ecommerce"],
   billing: ["apps/billing"],
   logic3s: ["apps/logic3s"],
+  digiter: ["apps/digiter"],
+  cxship: ["devkits/cxship"], imerge: ["devkits/imerge", "devkits/coditz"],
   cxserver: [], texlabs: ["apps/texlabs"], tconnect: ["apps/tconnect", "devkits/uiux"], coditz: ["devkits/coditz"],
 };
 const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -165,7 +167,7 @@ function list() {
       const ports = configuredPorts(entries).map(([key, port]) => `${key}=${port}`).join(" ");
       const shared = db && db.toLowerCase() === dbAt(join(root, repo))?.toLowerCase();
       const state = SHARED.includes(repo) ? sharedState(join(root, repo), target) : undefined;
-      const old = state === null ? " SEPARATE COPY: cannot be compared with main" : state?.behind ? ` OLD: ${state.behind} behind main, run pnpm wt sync ${name}` : "";
+      const old = state === null ? " SEPARATE COPY: cannot be compared with main" : state?.behind ? ` OLD: ${state.behind} behind main, run pnpm worktree sync ${name}` : "";
       console.log(`${name} / ${repo}: ${db ? `DB_NAME=${db}` : "no DB_NAME"} ${ports}${shared ? " SHARES MAIN DATABASE" : ""}${old}`);
     }
   }
@@ -178,7 +180,7 @@ try {
     if (command === "add") await add(name);
     else if (command === "sync") sync(name);
     else remove(name);
-  } else throw new Error("Usage: pnpm wt add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name>");
+  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name>");
 } catch (error) {
   console.error(`wt: ${error.message}`);
   process.exitCode = 1;

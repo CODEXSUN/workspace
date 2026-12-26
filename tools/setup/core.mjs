@@ -193,7 +193,7 @@ async function setup(args) {
   step("Ready");
   console.log(`  Read mcp/docs/index.md first (rules), then mcp/docs/05-tools/new-app.md.`);
   if (useWorktree) console.log(`  Work in: ${join(root, "worktree", worktree)}`);
-  else if (worktree) console.log(`  Create your worktree when ready: pnpm wt add ${worktree}`);
+  else if (worktree) console.log(`  Create your worktree when ready: pnpm worktree add ${worktree}`);
   console.log("  Check any time: pnpm doctor · Update all repos: pnpm sync");
 }
 
