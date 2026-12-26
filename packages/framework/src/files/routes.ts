@@ -5,6 +5,7 @@ import multipart from "@fastify/multipart";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { z } from "zod";
 import type { Actor, IModuleContext } from "../contracts/index.ts";
+import { sql } from "../database/connection.ts";
 import { actorOf } from "../http/crud-routes.ts";
 import { HttpError } from "../http/errors.ts";
 import { fileLimit, requireChange } from "./rules.ts";
@@ -123,7 +124,7 @@ export function registerPrivateFiles(
       .select(["uuid", "field", "row_uuid", "name", "type", "size"])
       .where("module", "=", module)
       .where("record_uuid", "=", uuid)
-      .where("firm_id", "is", actorOf(request).firmId ?? null)
+      .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actorOf(request).firmId ?? null}`)
       .where("linked", "=", true)
       .where("deleted_at", "is", null)
       .execute();
@@ -152,13 +153,14 @@ export function registerPrivateFiles(
     app.get(`${path}/:uuid/files/:file${thumb ? "/thumb" : ""}`, async (request, reply) => {
       const { uuid, file: id } = request.params as { uuid: string; file: string };
       if (!isFileId(id)) throw missing();
+      await authorize(request, uuid, [...new Set([...rules.values()].flatMap(rightsFor))]);
       const file = await ctx.db
         .selectFrom("cx_files")
         .selectAll()
         .where("uuid", "=", id)
         .where("module", "=", module)
         .where("record_uuid", "=", uuid)
-        .where("firm_id", "is", actorOf(request).firmId ?? null)
+        .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actorOf(request).firmId ?? null}`)
         .where("deleted_at", "is", null)
         .executeTakeFirst();
       if (

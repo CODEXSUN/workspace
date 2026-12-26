@@ -60,6 +60,44 @@ export function registerCrudRoutes(
   });
 
   app.get(
+    `${path}/export`,
+    { preHandler: can("export"), ...doc(`Export ${tag} as CSV`) },
+    async (request, reply) => {
+      const query = ListQuerySchema.parse(request.query);
+      const actor = actorOf(request);
+      const fields = Object.keys(schema.shape);
+      const csvCell = (value: unknown) => {
+        const raw =
+          value == null ? "" : typeof value === "string" ? value : (JSON.stringify(value) ?? String(value));
+        const text = /^[\s\uFEFF]*[=+\-@]/u.test(raw) ? `'${raw}` : raw;
+        return `"${text.replace(/"/gu, '""')}"`;
+      };
+      const rows = [fields.map(csvCell).join(",")];
+      let cursor: string | undefined = "first";
+      while (cursor) {
+        const page = await service.scroll(
+          {
+            cursor,
+            per_page: 500,
+            ...(query.search === undefined ? {} : { search: query.search }),
+            ...(query.sort === undefined ? {} : { sort: query.sort }),
+            ...(query.order === undefined ? {} : { order: query.order }),
+            ...(query.active === undefined ? {} : { active: query.active }),
+          },
+          actor,
+        );
+        for (const item of page.items) rows.push(fields.map((field) => csvCell(item[field])).join(","));
+        cursor = page.next_cursor ?? undefined;
+      }
+      const filename = tag.replace(/[^a-z0-9_-]/giu, "_");
+      return reply
+        .header("Content-Type", "text/csv; charset=utf-8")
+        .header("Content-Disposition", `attachment; filename="${filename}.csv"`)
+        .send(rows.join("\r\n"));
+    },
+  );
+
+  app.get(
     `${path}/:uuid`,
     { preHandler: can("view"), ...doc(`Get one of ${tag}`) },
     async (request) => service.get(uuidOf(request), actorOf(request)),

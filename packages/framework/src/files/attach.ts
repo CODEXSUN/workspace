@@ -35,7 +35,7 @@ export async function prepareRestoredFiles(
         .selectFrom("cx_files")
         .selectAll()
         .where("uuid", "=", id)
-        .where("firm_id", "is", actor.firmId ?? null)
+        .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
         .where("deleted_at", "is", null)
         .forUpdate()
         .executeTakeFirst();
@@ -54,7 +54,7 @@ export async function prepareRestoredFiles(
           .selectFrom("cx_files")
           .select("delete_on")
           .where("module", "=", module)
-          .where("firm_id", "is", actor.firmId ?? null)
+          .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
           .where("record_uuid", "=", recordUuid)
           .where("linked", "=", true)
           .where("deleted_at", "is", null)
@@ -65,7 +65,7 @@ export async function prepareRestoredFiles(
           .updateTable("cx_files")
           .set({ linked: true, delete_on: scheduled?.delete_on ?? null })
           .where("uuid", "=", id)
-          .where("firm_id", "is", actor.firmId ?? null)
+          .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
           .execute();
       }
       kept.push(id);
@@ -162,7 +162,7 @@ export async function syncPrivateFiles(
     .selectAll()
     .where("module", "=", module)
     .where("record_uuid", "=", recordUuid)
-    .where("firm_id", "is", actor.firmId ?? null)
+    .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
     .where("linked", "=", true)
     .where("deleted_at", "is", null)
     .orderBy("uuid")
@@ -176,7 +176,7 @@ export async function syncPrivateFiles(
         .selectFrom("cx_files")
         .selectAll()
         .where("uuid", "=", link.uuid)
-        .where("firm_id", "is", actor.firmId ?? null)
+        .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
         .where("deleted_at", "is", null)
         .forUpdate()
         .executeTakeFirst());
@@ -207,7 +207,7 @@ export async function syncPrivateFiles(
           updated_by: actor.uuid || null,
         })
         .where("uuid", "=", link.uuid)
-        .where("firm_id", "is", actor.firmId ?? null)
+        .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
         .execute();
     }
   }
@@ -224,7 +224,7 @@ export async function syncPrivateFiles(
           updated_by: actor.uuid || null,
         })
         .where("uuid", "=", file.uuid)
-        .where("firm_id", "is", actor.firmId ?? null)
+        .where(sql<boolean>`${sql.ref("firm_id")} <=> ${actor.firmId ?? null}`)
         .execute();
     }
 }

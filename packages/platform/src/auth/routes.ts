@@ -152,16 +152,15 @@ export async function currentSessionUser(
     return null;
 
   const memberships = await membershipsOf(db, Number(row.user_id));
-  let firmId = row.session_firm_id == null ? undefined : Number(row.session_firm_id);
-  if (!memberships.some((membership) => membership.firmId === firmId)) {
-    firmId = memberships.length === 1 ? memberships[0]?.firmId : undefined;
-    if (row.session_firm_id != null || firmId !== undefined)
-      await db
-        .updateTable("cx_sessions")
-        .set({ firm_id: firmId ?? null })
-        .where("token_hash", "=", tokenHash)
-        .execute();
-  }
+  const storedFirmId = row.session_firm_id == null ? undefined : Number(row.session_firm_id);
+  const selected = memberships.find((membership) => membership.firmId === storedFirmId);
+  if (storedFirmId !== undefined && !selected)
+    await db
+      .updateTable("cx_sessions")
+      .set({ firm_id: null })
+      .where("token_hash", "=", tokenHash)
+      .execute();
+  const firmId = selected?.firmId;
   return {
     user: view(row as unknown as UserRow, memberships, firmId),
     userId: Number(row.user_id),
