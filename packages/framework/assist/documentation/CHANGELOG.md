@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0
+
+- Modules can belong to a firm (`firmScoped`): every read, write, lookup, history and private file stays inside the firm of the session.
+- `exportEnabled` adds the CSV export. Modules without firms keep their export right as before.
+
 ## 1.0.4
 
 - Public copies of approved private photos: createPublicPhotoCopy, openPublicPhotoCopy, deletePublicPhotoCopy. New random id, WebP without camera data, the original stays private.

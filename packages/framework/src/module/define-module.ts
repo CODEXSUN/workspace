@@ -218,6 +218,8 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
   const RepositoryClass = options.repository ?? Repository<T>;
   const firmScoped = options.firmScoped ?? false;
   const exportEnabled = options.exportEnabled ?? false;
+  // Modules without firms keep their export right: apps may guard an own export route with it.
+  const keepExportRight = exportEnabled || !firmScoped;
   const uniqueWithinFirm = options.uniqueWithinFirm ?? [];
   if (uniqueWithinFirm.some((field) => !Object.hasOwn(options.schema.shape, field)))
     throw new Error(`Firm unique fields for '${options.name}' must exist in its schema.`);
@@ -266,7 +268,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     ...(options.lineOf ? { lineOf: options.lineOf } : {}),
     permissions: options.lineOf
       ? []
-      : modulePermissions(options.name).filter((key) => exportEnabled || !key.endsWith(".export")),
+      : modulePermissions(options.name).filter((key) => keepExportRight || !key.endsWith(".export")),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
     incomingReferences: [],
@@ -275,7 +277,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     register(app, ctx) {
       if (options.lineOf) return;
       const moduleRights = modulePermissions(options.name).filter(
-        (key) => exportEnabled || !key.endsWith(".export"),
+        (key) => keepExportRight || !key.endsWith(".export"),
       );
       ctx.addPermissions(moduleRights);
       for (const [role, actions] of Object.entries(options.defaults ?? {})) {
