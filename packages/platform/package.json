@@ -1,6 +1,6 @@
 {
   "name": "@codexsun/platform",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "type": "module",
   "description": "Platform services for every codexsun app: users, sessions and sign-in (tenancy later).",
@@ -8,7 +8,8 @@
     ".": "./src/index.ts"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit -p tsconfig.json"
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@codexsun/framework": "workspace:*",

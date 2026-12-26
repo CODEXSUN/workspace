@@ -9,9 +9,25 @@ import {
 import cookie from "@fastify/cookie";
 import { z } from "zod";
 import { permissionsOf } from "../rbac/rbac.ts";
+import { clientAddress, LoginFailureLimiter } from "./login-protection.ts";
 
 export const SESSION_COOKIE = "cx_session";
 const SESSION_DAYS = 7;
+const EMAIL_FAILURE_LIMIT = 5;
+const ADDRESS_FAILURE_LIMIT = 30;
+const RATE_LIMIT_MESSAGE = "Too many sign-in attempts. Try again later.";
+const DUMMY_PASSWORD_HASH =
+  "scrypt$00112233445566778899aabbccddeeff$3d4d71e6d0349f2d9610c3f230d689a300f9f5d335c423094f1279bc1de671be858287641b6df528f01499e26e9ea9f60e0b167d02fb93f3ded011b0fdb54b81";
+const defaultLoginLimiter = new LoginFailureLimiter();
+
+export type RegisterAuthOptions = {
+  secure: boolean;
+  limiter?: LoginFailureLimiter;
+  /** Exact comma-separated IPs of direct reverse proxies. Defaults to process.env.TRUST_PROXY. */
+  trustedProxies?: readonly string[];
+  /** Internal seam for tests; production always uses the framework scrypt verifier. */
+  passwordVerifier?: typeof verifyPassword;
+};
 
 /** The signed-in user (id = uuid, kept for the ui AuthClient). `permissions` comes with /me and login. */
 export type AuthUserView = {
@@ -78,8 +94,11 @@ export async function currentUser(
 export async function registerAuth(
   app: FastifyInstance,
   db: Database,
-  options: { secure: boolean },
+  options: RegisterAuthOptions,
 ): Promise<void> {
+  const limiter = options.limiter ?? defaultLoginLimiter;
+  const passwordVerifier = options.passwordVerifier ?? verifyPassword;
+  const trustProxy = options.trustedProxies?.join(",") ?? process.env.TRUST_PROXY;
   await app.register(cookie);
   const cookieOptions = {
     path: "/",
@@ -105,6 +124,24 @@ export async function registerAuth(
     { schema: { tags: ["auth"], summary: "Sign in", response: { 200: user } } },
     async (request, reply) => {
       const { email, password } = LoginBody.parse(request.body);
+      const emailKey = `email:${email}`;
+      const address = clientAddress(
+        request.raw.socket.remoteAddress ?? request.ip,
+        request.headers["x-forwarded-for"],
+        trustProxy,
+      );
+      const addressKey = `address:${address}`;
+      const currentWait = () =>
+        Math.max(
+          limiter.retryAfter(emailKey, EMAIL_FAILURE_LIMIT) ?? 0,
+          limiter.retryAfter(addressKey, ADDRESS_FAILURE_LIMIT) ?? 0,
+        );
+      const rateLimited = (retryAfter: number): never => {
+        reply.header("Retry-After", String(retryAfter));
+        throw new HttpError(429, "too-many-attempts", RATE_LIMIT_MESSAGE);
+      };
+      const waitBeforeCheck = currentWait();
+      if (waitBeforeCheck) rateLimited(waitBeforeCheck);
       const row = (await db
         .selectFrom("cx_users")
         .selectAll()
@@ -112,19 +149,24 @@ export async function registerAuth(
         .where("deleted_at", "is", null)
         .executeTakeFirst()) as UserRow | undefined;
       // One message for every failure, so it does not reveal which emails exist.
-      if (
-        row?.status !== "active" ||
-        !row.is_active ||
-        !(await verifyPassword(password, row.password_hash))
-      ) {
+      const passwordMatches = await passwordVerifier(password, row?.password_hash ?? DUMMY_PASSWORD_HASH);
+      if (row?.status !== "active" || !row.is_active || !passwordMatches) {
+        const retryAfter = Math.max(
+          limiter.recordFailure(emailKey, EMAIL_FAILURE_LIMIT) ?? 0,
+          limiter.recordFailure(addressKey, ADDRESS_FAILURE_LIMIT) ?? 0,
+        );
+        if (retryAfter) rateLimited(retryAfter);
         throw new HttpError(401, "invalid-login", "Email or password is incorrect.");
       }
+      const waitAfterCheck = currentWait();
+      if (waitAfterCheck) rateLimited(waitAfterCheck);
       const token = randomBytes(32).toString("hex");
       const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
       await db
         .insertInto("cx_sessions")
         .values({ token_hash: sha256(token), user_id: row.id, expires_at: expires })
         .execute();
+      limiter.clear(emailKey);
       reply.setCookie(SESSION_COOKIE, token, cookieOptions);
       return { ...view(row), permissions: await permissionsOf(db, row.role) };
     },

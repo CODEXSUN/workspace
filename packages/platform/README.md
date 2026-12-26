@@ -12,6 +12,10 @@ await startServer({
 
 - **Sign-in:** `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` (with `permissions`). httpOnly `cx_session`
   cookie (Secure in production). Desk users come from `.env` (`SA_/ADMIN_/USER_EMAIL` and `_PASSWORD`).
+- **Login limits:** five wrong attempts per email or 30 per caller address in 15 minutes trigger HTTP 429 and `Retry-After`.
+  Address counts use the direct socket peer by default. Set `TRUST_PROXY` to comma-separated direct proxy IPs before using
+  `X-Forwarded-For`; each listed proxy must set that header to the client address. Other peers' forwarded headers are
+  ignored. Counts are in memory and reset when the server restarts.
 - **RBAC:** `cx_roles`, `cx_permissions`, `cx_role_permissions`. Every module route checks `<module>.<action>`.
   sa = everything; admin gets every permission at start; user only what is granted.
 - **History:** indexed by record, table and actor; it grows fastest, so plan monthly archiving at scale.
