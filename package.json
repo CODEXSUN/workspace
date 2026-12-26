@@ -23,6 +23,7 @@
     "format": "pnpm exec biome check --write .",
     "test": "pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
+    "worktree": "node tools/worktree.mjs",
     "wt": "node tools/worktree.mjs",
     "setup:dev": "node tools/setup/core.mjs setup",
     "doctor": "node tools/setup/core.mjs doctor",
