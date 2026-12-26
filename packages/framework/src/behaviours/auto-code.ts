@@ -1,3 +1,4 @@
+import { HttpError } from "../http/errors.ts";
 import type { IBehaviour } from "../contracts/index.ts";
 import type { MigrationDb } from "../database/connection.ts";
 import { sql } from "../database/connection.ts";
@@ -35,4 +36,32 @@ export async function nextCode(db: MigrationDb, prefix: string, yearly = false, 
   await db.updateTable("cx_sequences").set({ last_value: next })
     .where("key", "=", prefix).where("year", "=", actualYear).execute();
   return formatCode(prefix, next, yearly ? actualYear : undefined, pattern);
+}
+
+/** The code a record saved now would get. Nothing is reserved. */
+export async function peekCode(db: MigrationDb, prefix: string, yearly = false, pattern?: string, start = 1, lock = false): Promise<string> {
+  const year = yearly ? new Date().getFullYear() : 0;
+  const query = db.selectFrom("cx_sequences").select("last_value").where("key", "=", prefix).where("year", "=", year);
+  const row = await (lock ? query.forUpdate() : query).executeTakeFirst();
+  return formatCode(prefix, Math.max(Number(row?.last_value ?? 0) + 1, start), yearly ? year : undefined, pattern);
+}
+
+/**
+ * Put it before autoCode with the same settings. The form shows the next free code before saving;
+ * when another record took it meanwhile, the save stops with 409 on this field, so nobody gets another
+ * number than the one on the screen without a question. The row stays locked until autoCode has used it.
+ */
+export function keepShownCode(field: string, prefix: string, yearly = false, pattern?: string, start = 1): IBehaviour {
+  return {
+    name: `keepShownCode(${field},${prefix}${yearly ? ",yearly" : ""})`,
+    async beforeInsert(values, _actor, db) {
+      const shown = String(values[field] ?? "").trim();
+      if (!shown) return values;
+      if (shown !== (await peekCode(db, prefix, yearly, pattern, start, true)))
+        throw new HttpError(409, "conflict", `${shown} is already used.`, [
+          { path: [field], message: "This number is already used." },
+        ]);
+      return values;
+    },
+  };
 }

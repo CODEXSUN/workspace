@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.3
+
+- Automatic codes: peekCode shows the next free number without taking it
+- keepShownCode saves the shown number, or refuses it when another record has it
+
 ## 1.0.2
 
 - `Service.guardLocked(action, current, actor, db, values)`: a module can refuse an update, delete or restore after the record is locked and before anything is written (owner, already sent, approved).

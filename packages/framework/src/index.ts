@@ -1,6 +1,6 @@
 // @codexsun/framework: the server base for every codexsun app. This file is the only public entry.
 export type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-export { autoCode, formatCode, nextCode } from "./behaviours/auto-code.ts";
+export { autoCode, formatCode, keepShownCode, nextCode, peekCode } from "./behaviours/auto-code.ts";
 // Behaviours: reusable one-line logic for modules.
 export { hashesPassword } from "./behaviours/hashes-password.ts";
 // Contracts (interfaces): what a repository, service, behaviour, activity log and module context must do.
