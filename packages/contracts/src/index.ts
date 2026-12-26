@@ -1,5 +1,13 @@
 export type { ActivityAction, ActivityEntry } from "./activity.ts";
-export { type AuthUser, allowed, ROLES, type Role } from "./auth.ts";
+export {
+  type AuthUser,
+  allowed,
+  FIRM_ROLES,
+  type FirmRole,
+  type FirmSummary,
+  ROLES,
+  type Role,
+} from "./auth.ts";
 export { ApiError, request, resourceClient } from "./client.ts";
 export { field, type PrivateFileOptions, type PrivateFileRule, toOptions } from "./fields.ts";
 export {

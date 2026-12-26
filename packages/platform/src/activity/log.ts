@@ -49,29 +49,37 @@ export const activityLog: IActivityLog = {
         actor_uuid: actor.uuid || null,
         actor_name: actor.name,
         ip: actor.ip ?? null,
+        firm_id: actor.firmId ?? null,
       })
       .execute();
   },
 
-  async history(db: MigrationDb, table: string, recordUuid: string) {
-    const rows = await db
+  async history(db: MigrationDb, table: string, recordUuid: string, firmId?: number) {
+    let query = db
       .selectFrom("cx_activity")
       .selectAll()
       .where("table_name", "=", table)
-      .where("record_uuid", "=", recordUuid)
-      .orderBy("id", "desc")
-      .execute();
+      .where("record_uuid", "=", recordUuid);
+    if (firmId !== undefined) query = query.where("firm_id", "=", firmId);
+    const rows = await query.orderBy("id", "desc").execute();
     return rows.map(toEntry);
   },
 
-  async snapshot(db: MigrationDb, table: string, recordUuid: string, version: string) {
-    const row = await db
+  async snapshot(
+    db: MigrationDb,
+    table: string,
+    recordUuid: string,
+    version: string,
+    firmId?: number,
+  ) {
+    let query = db
       .selectFrom("cx_activity")
       .select("snapshot")
       .where("uuid", "=", version)
       .where("table_name", "=", table)
-      .where("record_uuid", "=", recordUuid)
-      .executeTakeFirst();
+      .where("record_uuid", "=", recordUuid);
+    if (firmId !== undefined) query = query.where("firm_id", "=", firmId);
+    const row = await query.executeTakeFirst();
     return row?.snapshot ? (JSON.parse(String(row.snapshot)) as Row) : undefined;
   },
 };
@@ -79,11 +87,12 @@ export const activityLog: IActivityLog = {
 /** Recent activity across all modules (newest first), for the admin Activity page. */
 export async function recentActivity(
   db: MigrationDb,
-  filter: { table?: string; record?: string; page: number; perPage: number },
+  filter: { table?: string; record?: string; page: number; perPage: number; firmId?: number },
 ): Promise<{ items: ActivityEntry[]; page: number; per_page: number }> {
   let query = db.selectFrom("cx_activity").selectAll();
   if (filter.table) query = query.where("table_name", "=", filter.table);
   if (filter.record) query = query.where("record_uuid", "=", filter.record);
+  if (filter.firmId !== undefined) query = query.where("firm_id", "=", filter.firmId);
   const rows = await query
     .orderBy("id", "desc")
     .limit(filter.perPage)

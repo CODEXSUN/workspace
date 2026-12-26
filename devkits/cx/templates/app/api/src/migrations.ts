@@ -1,5 +1,5 @@
 import type { Migration } from "@codexsun/framework";
-import { platformMigrations } from "@codexsun/platform";
+import { firmScopeMigrations, platformMigrations } from "@codexsun/platform";
 import { appMigrations, appSeeds } from "./modules/index.ts";
 
 /**
@@ -9,5 +9,6 @@ import { appMigrations, appSeeds } from "./modules/index.ts";
 export const migrations: Record<string, Migration> = {
   ...platformMigrations,
   ...appMigrations,
+  ...firmScopeMigrations(appModules),
   ...(process.env.NODE_ENV === "production" ? {} : appSeeds),
 };

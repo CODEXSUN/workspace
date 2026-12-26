@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Added firm membership roles and session-selected firm fields to auth user contracts.
 - Added `field.lines()` for ordered child rows with optional minimum counts.
 
 ## 1.0.1

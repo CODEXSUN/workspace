@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added firm and membership records, server-verified session firm selection, and firm-role permissions.
+- Added firm-scoped activity history and file storage metadata.
+
 ## 1.0.1
 
 - RBAC: cx_roles, cx_permissions, cx_role_permissions; permission check on every module route; /me returns permissions.

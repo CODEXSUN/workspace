@@ -55,7 +55,8 @@ export function registerCrudRoutes(
   // ?cursor=first (then next_cursor) switches to cursor paging for very large tables: no count, same speed on every page.
   app.get(path, { preHandler: can("view"), ...doc(`List ${tag}`) }, async (request) => {
     const query = ListQuerySchema.parse(request.query);
-    return query.cursor ? service.scroll(query) : service.list(query);
+    const actor = actorOf(request);
+    return query.cursor ? service.scroll(query, actor) : service.list(query, actor);
   });
 
   app.get(
@@ -91,7 +92,7 @@ export function registerCrudRoutes(
   app.get(
     `${path}/:uuid/history`,
     { preHandler: can("view"), ...doc(`History of one of ${tag}`) },
-    async (request) => service.history(uuidOf(request)),
+    async (request) => service.history(uuidOf(request), actorOf(request)),
   );
 
   app.post(

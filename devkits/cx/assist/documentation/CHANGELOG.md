@@ -4,6 +4,12 @@
 
 Current version: 1.0.3
 
+## Unreleased
+
+### Changes
+
+- `cx check` verifies firm-scoped modules use generated firm migrations and flags direct repository/query bypasses.
+
 ## 1.0.3 (26 Dec 2026)
 
 ### Changes

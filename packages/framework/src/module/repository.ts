@@ -8,14 +8,16 @@ import { HttpError } from "../http/errors.ts";
 type Row = Record<string, unknown>;
 
 /** Columns that never leave the server: internal id, soft-delete marker, password hashes. */
-const HIDDEN = new Set(["id", "parent_id", "deleted_at", "password_hash"]);
+const HIDDEN = new Set(["id", "parent_id", "deleted_at", "password_hash", "firm_id"]);
 
 /**
  * Columns MariaDB fills itself for unique fields: `code_unique_digest`, and `code_live` next to `code`.
  * They never leave the server and can never be written (error 1906).
  */
 const isGenerated = (key: string, row: Row) =>
-  key.endsWith("_unique_digest") || (key.endsWith("_live") && key.slice(0, -"_live".length) in row);
+  key.endsWith("_unique_digest") ||
+  /_firm_live$/u.test(key) ||
+  (key.endsWith("_live") && key.slice(0, -"_live".length) in row);
 
 /** A database row → the record the API returns. */
 function toRecord<T>(row: Row): T {
@@ -54,7 +56,9 @@ const duplicateMessage = (error: unknown) => {
   const match = key?.match(/^([a-z0-9_]+)_in_([a-z0-9_]+)$/u);
   if (!match) {
     const label = labelForColumn(key);
-    return label ? `This ${label} is already used.` : "A record with the same value already exists.";
+    return label
+      ? `This ${label} is already used.`
+      : "A record with the same value already exists.";
   }
   const field = (match[1] ?? "value").replaceAll("_", " ");
   const parent = (match[2] ?? "parent").replaceAll("_", " ");
@@ -73,6 +77,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
   readonly table: string;
   protected readonly db: MigrationDb;
   protected readonly searchable: string[];
+  private firmId?: number;
 
   constructor(db: MigrationDb, name: string, searchable: string[] = []) {
     this.db = db;
@@ -92,13 +97,26 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
   }
 
   private stored(values: Row): Row {
-    return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, this.jsonFields.has(key) && value != null ? JSON.stringify(value) : value]));
+    return Object.fromEntries(
+      Object.entries(values).map(([key, value]) => [
+        key,
+        this.jsonFields.has(key) && value != null ? JSON.stringify(value) : value,
+      ]),
+    );
+  }
+
+  /** A request-local repository view. The base module repository stays immutable between requests. */
+  withFirm(firmId: number): this {
+    const repo = this.withDb(this.db);
+    repo.firmId = firmId;
+    return repo;
   }
 
   /** Live rows with the list filters (active, search) applied. Shared by list and scroll. */
   protected filtered(query: ListQuery) {
     const search = query.search?.trim();
     let rows = this.db.selectFrom(this.table).where("deleted_at", "is", null);
+    if (this.firmId !== undefined) rows = rows.where("firm_id", "=", this.firmId);
     if (query.active === "active") rows = rows.where("is_active", "=", true);
     if (query.active === "inactive") rows = rows.where("is_active", "=", false);
     if (search && this.searchable.length)
@@ -118,6 +136,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     ) => this;
     const repo = new Own(db, this.name, this.searchable);
     repo.jsonFields = this.jsonFields;
+    repo.firmId = this.firmId;
     return repo;
   }
 
@@ -180,6 +199,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     withDeleted = false,
   ): Promise<(T & { deleted_at: string | null }) | undefined> {
     let query = this.db.selectFrom(this.table).selectAll().where("uuid", "=", uuid);
+    if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
     if (!withDeleted) query = query.where("deleted_at", "is", null);
     const row = await query.forUpdate().executeTakeFirst();
     if (!row) return undefined;
@@ -187,21 +207,20 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
   }
 
   async find(uuid: string): Promise<T | undefined> {
-    const row = await this.db
+    let query = this.db
       .selectFrom(this.table)
       .selectAll()
       .where("uuid", "=", uuid)
-      .where("deleted_at", "is", null)
-      .executeTakeFirst();
+      .where("deleted_at", "is", null);
+    if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+    const row = await query.executeTakeFirst();
     return row ? this.toRecord(row) : undefined;
   }
 
   async findWithDeleted(uuid: string): Promise<(T & { deleted_at: string | null }) | undefined> {
-    const row = await this.db
-      .selectFrom(this.table)
-      .selectAll()
-      .where("uuid", "=", uuid)
-      .executeTakeFirst();
+    let query = this.db.selectFrom(this.table).selectAll().where("uuid", "=", uuid);
+    if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+    const row = await query.executeTakeFirst();
     if (!row) return undefined;
     return { ...toRecord<T>(row), deleted_at: (row.deleted_at as string | null) ?? null };
   }
@@ -213,7 +232,13 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       try {
         await this.db
           .insertInto(this.table)
-          .values({ ...this.stored(values), uuid, created_by: author, updated_by: author })
+          .values({
+            ...this.stored(values),
+            ...(this.firmId === undefined ? {} : { firm_id: this.firmId }),
+            uuid,
+            created_by: author,
+            updated_by: author,
+          })
           .execute();
         return (await this.find(uuid)) as T;
       } catch (error) {
@@ -229,12 +254,18 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
   async update(uuid: string, values: Row, actor: Actor): Promise<T | undefined> {
     try {
-      const result = await this.db
+      let query = this.db
         .updateTable(this.table)
-        .set({ ...this.stored(values), updated_by: actor.uuid || null, updated_at: sql`CURRENT_TIMESTAMP` })
+        .set({
+          ...this.stored(values),
+          ...(this.firmId === undefined ? {} : { firm_id: this.firmId }),
+          updated_by: actor.uuid || null,
+          updated_at: sql`CURRENT_TIMESTAMP`,
+        })
         .where("uuid", "=", uuid)
-        .where("deleted_at", "is", null)
-        .executeTakeFirst();
+        .where("deleted_at", "is", null);
+      if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+      const result = await query.executeTakeFirst();
       return Number(result.numUpdatedRows) ? this.find(uuid) : undefined;
     } catch (error) {
       if (isDuplicate(error)) {
@@ -246,12 +277,13 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
   /** Soft delete: the row stays (history, restore). */
   async softDelete(uuid: string, actor: Actor): Promise<boolean> {
-    const result = await this.db
+    let query = this.db
       .updateTable(this.table)
       .set({ deleted_at: sql`CURRENT_TIMESTAMP`, updated_by: actor.uuid || null })
       .where("uuid", "=", uuid)
-      .where("deleted_at", "is", null)
-      .executeTakeFirst();
+      .where("deleted_at", "is", null);
+    if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+    const result = await query.executeTakeFirst();
     return Number(result.numUpdatedRows) > 0;
   }
 
@@ -262,24 +294,24 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       Object.entries(values).filter(([key]) => !isGenerated(key, values)),
     );
     try {
-      await this.db
+      let query = this.db
         .updateTable(this.table)
         .set({
           ...this.stored(writable),
+          ...(this.firmId === undefined ? {} : { firm_id: this.firmId }),
           deleted_at: null,
           updated_by: actor.uuid || null,
           updated_at: sql`CURRENT_TIMESTAMP`,
         })
-        .where("uuid", "=", uuid)
-        .execute();
+        .where("uuid", "=", uuid);
+      if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+      await query.execute();
     } catch (error) {
       if (!isDuplicate(error)) throw error;
       const column = duplicateColumn(error);
-      const current = await this.db
-        .selectFrom(this.table)
-        .selectAll()
-        .where("uuid", "=", uuid)
-        .executeTakeFirst();
+      let currentQuery = this.db.selectFrom(this.table).selectAll().where("uuid", "=", uuid);
+      if (this.firmId !== undefined) currentQuery = currentQuery.where("firm_id", "=", this.firmId);
+      const current = await currentQuery.executeTakeFirst();
       const label = labelForColumn(column) ?? "Value";
       const value = column ? (values[column] ?? current?.[column]) : undefined;
       const detail = value === undefined || value === null ? label : `${label} ${String(value)}`;
