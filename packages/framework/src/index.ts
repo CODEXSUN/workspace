@@ -47,6 +47,7 @@ export {
 } from "./database/unique-live.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";
 export { cleanPrivateFiles, deleteFilesOf, lockFiles, setDeleteDate } from "./files/lifecycle.ts";
+export { createPublicPhotoCopy, deletePublicPhotoCopy, openPublicPhotoCopy } from "./files/public-copy.ts";
 export { registerFileMultipart } from "./files/routes.ts";
 // HTTP: app, errors, health, the 7 module routes.
 export { type CreateAppOptions, createApp } from "./http/app.ts";
