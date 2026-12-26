@@ -214,6 +214,9 @@ export function checkApp(root: string, appSlug: string): number {
         return undefined;
       });
   }
+  const mainFile = join(appRoot, "web/src/main.tsx");
+  if (existsSync(mainFile) && !readFileSync(mainFile, "utf8").includes("<UnsavedChangesGuard"))
+    warnings.push({ file: rel(mainFile), line: 0, rule: "forms have no bottom Save and no question before leaving; mount UnsavedChangesGuard around App (docs/04-standards/forms.md)" });
   for (const path of webFiles) {
     const source = readFileSync(path, "utf8");
     if (

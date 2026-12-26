@@ -140,7 +140,6 @@ export function {{COMPONENT_NAME}}FormPage() {
 {{FILE_PROP}}
         onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}
         onSubmit={(event) => void submit(event)}
-        status={editing ? "Editing" : "New {{SINGULAR_LOWER}}"}
       />
     </div>
   );
