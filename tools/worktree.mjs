@@ -25,7 +25,7 @@ const STACKS = {
   billing: ["apps/billing"],
   logic3s: ["apps/logic3s"],
   digiter: ["apps/digiter"],
-  cxship: ["devkits/cxship"],
+  cxship: ["devkits/cxship"], imerge: ["devkits/imerge", "devkits/coditz"],
   cxserver: [], texlabs: ["apps/texlabs"], tconnect: ["apps/tconnect", "devkits/uiux"], coditz: ["devkits/coditz"],
 };
 const git = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
