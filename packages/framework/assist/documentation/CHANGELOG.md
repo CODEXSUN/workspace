@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.4
+
+- Public copies of approved private photos: createPublicPhotoCopy, openPublicPhotoCopy, deletePublicPhotoCopy. New random id, WebP without camera data, the original stays private.
+
 ## 1.0.3
 
 - Automatic codes: peekCode shows the next free number without taking it
