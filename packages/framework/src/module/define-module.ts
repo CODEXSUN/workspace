@@ -130,6 +130,8 @@ export type ModuleOptions<T extends BaseRecord> = {
   searchable?: string[];
   /** Isolate this module's records to the firm selected in the server session. */
   firmScoped?: boolean;
+  /** Register the standard CSV export route and permission for this module. */
+  exportEnabled?: boolean;
   /** Optional fields unique within a firm; soft-deleted rows release their value. */
   uniqueWithinFirm?: string[];
   /** References validated against their target tables by the shared service. */
@@ -174,6 +176,7 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
   behaviours: IBehaviour[];
   searchable: string[];
   firmScoped: boolean;
+  exportEnabled: boolean;
   uniqueWithinFirm: string[];
   lines: ModuleLine[];
   lineOf?: string;
@@ -214,6 +217,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
   const ServiceClass = options.service ?? Service<T>;
   const RepositoryClass = options.repository ?? Repository<T>;
   const firmScoped = options.firmScoped ?? false;
+  const exportEnabled = options.exportEnabled ?? false;
   const uniqueWithinFirm = options.uniqueWithinFirm ?? [];
   if (uniqueWithinFirm.some((field) => !Object.hasOwn(options.schema.shape, field)))
     throw new Error(`Firm unique fields for '${options.name}' must exist in its schema.`);
@@ -256,10 +260,13 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     behaviours: options.behaviours ?? [],
     searchable: options.searchable ?? [],
     firmScoped,
+    exportEnabled,
     uniqueWithinFirm,
     lines: options.lines ?? [],
     ...(options.lineOf ? { lineOf: options.lineOf } : {}),
-    permissions: options.lineOf ? [] : modulePermissions(options.name),
+    permissions: options.lineOf
+      ? []
+      : modulePermissions(options.name).filter((key) => exportEnabled || !key.endsWith(".export")),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
     incomingReferences: [],
@@ -267,8 +274,10 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 
     register(app, ctx) {
       if (options.lineOf) return;
-      ctx.addPermissions(modulePermissions(options.name));
-      const moduleRights = modulePermissions(options.name);
+      const moduleRights = modulePermissions(options.name).filter(
+        (key) => exportEnabled || !key.endsWith(".export"),
+      );
+      ctx.addPermissions(moduleRights);
       for (const [role, actions] of Object.entries(options.defaults ?? {})) {
         ctx.addRoleDefaults(
           {
@@ -323,6 +332,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         tag: options.name,
         service: service as never,
         schema: options.schema,
+        exportEnabled,
         can: (action) => ctx.can(permission(options.name, action), { firmScoped }),
       });
       for (const reference of options.references ?? []) {

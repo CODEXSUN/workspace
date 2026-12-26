@@ -18,6 +18,7 @@ import { applyReferenceData } from "./reference.ts";
 export function createModuleContext(
   db: Database,
   firmScopedTables: Set<string> = new Set(),
+  firmsEnabled = firmScopedTables.size > 0,
 ): IModuleContext & {
   permissionKeys: Set<string>;
   roleDefaults: Map<string, Set<string>>;
@@ -48,7 +49,7 @@ export function createModuleContext(
     can:
       (permission, options = {}) =>
       async (request) => {
-        const session = await currentSessionUser(db, request);
+        const session = await currentSessionUser(db, request, firmsEnabled);
         if (!session) throw new HttpError(401, "signed-out", "Please sign in.");
         if (options.firmScoped && session.firmId === undefined)
           throw new HttpError(
@@ -66,7 +67,9 @@ export function createModuleContext(
             "firm-required",
             "Choose a firm you belong to before viewing activity.",
           );
-        const role = session.user.firm?.role ?? session.user.role;
+        const role = firmsEnabled
+          ? (session.user.firm?.role ?? session.user.role)
+          : session.user.role;
         const permissions = await permissionsOf(db, role);
         if (!allowed({ permissions }, permission)) {
           throw new HttpError(403, "forbidden", `You do not have permission: ${permission}.`);
@@ -101,7 +104,7 @@ export async function registerModules(
       .filter((module) => module.firmScoped)
       .flatMap((module) => [module.table, physicalTable(module.table)]),
   );
-  const ctx = createModuleContext(db, firmScopedTables);
+  const ctx = createModuleContext(db, firmScopedTables, firmScopedTables.size > 0);
   for (const module of modules) module.register(app, ctx);
 
   app.get(

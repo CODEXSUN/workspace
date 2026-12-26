@@ -122,6 +122,7 @@ async function membershipsOf(db: Database, userId: number): Promise<FirmMembersh
 export async function currentSessionUser(
   db: Database,
   request: FastifyRequest,
+  firmsEnabled = true,
 ): Promise<CurrentSessionUser | null> {
   const token = request.cookies?.[SESSION_COOKIE];
   if (!token) return null;
@@ -143,15 +144,10 @@ export async function currentSessionUser(
     .where("cx_sessions.token_hash", "=", tokenHash)
     .where("cx_users.deleted_at", "is", null)
     .executeTakeFirst();
-  if (
-    !row ||
-    row.status !== "active" ||
-    !row.is_active ||
-    new Date(String(row.expires_at)) < new Date()
-  )
+  if (row?.status !== "active" || !row.is_active || new Date(String(row.expires_at)) < new Date())
     return null;
 
-  const memberships = await membershipsOf(db, Number(row.user_id));
+  const memberships = firmsEnabled ? await membershipsOf(db, Number(row.user_id)) : [];
   const storedFirmId = row.session_firm_id == null ? undefined : Number(row.session_firm_id);
   const selected = memberships.find((membership) => membership.firmId === storedFirmId);
   if (storedFirmId !== undefined && !selected)
@@ -182,8 +178,9 @@ export async function currentUser(
 export async function registerAuth(
   app: FastifyInstance,
   db: Database,
-  options: { secure: boolean },
+  options: { secure: boolean; firmsEnabled?: boolean },
 ): Promise<void> {
+  const firmsEnabled = options.firmsEnabled ?? true;
   await app.register(cookie);
   const cookieOptions = {
     path: "/",
@@ -234,7 +231,7 @@ export async function registerAuth(
         !(await verifyPassword(password, row.password_hash))
       )
         throw new HttpError(401, "invalid-login", "Email or password is incorrect.");
-      const memberships = await membershipsOf(db, row.id);
+      const memberships = firmsEnabled ? await membershipsOf(db, row.id) : [];
       const firmId = memberships.length === 1 ? memberships[0]?.firmId : undefined;
       const token = randomBytes(32).toString("hex");
       const expires = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
@@ -256,35 +253,36 @@ export async function registerAuth(
     },
   );
 
-  app.post(
-    "/api/auth/firm",
-    {
-      schema: {
-        tags: ["auth"],
-        summary: "Change the active firm",
-        body: {
-          type: "object",
-          properties: { firm_uuid: { type: "string", minLength: 8, maxLength: 8 } },
-          required: ["firm_uuid"],
+  if (firmsEnabled)
+    app.post(
+      "/api/auth/firm",
+      {
+        schema: {
+          tags: ["auth"],
+          summary: "Change the active firm",
+          body: {
+            type: "object",
+            properties: { firm_uuid: { type: "string", minLength: 8, maxLength: 8 } },
+            required: ["firm_uuid"],
+          },
+          response: { 200: user },
         },
-        response: { 200: user },
       },
-    },
-    async (request) => {
-      const session = await currentSessionUser(db, request);
-      if (!session) throw new HttpError(401, "signed-out", "Please sign in.");
-      const { firm_uuid } = SelectFirmBody.parse(request.body);
-      const membership = session.memberships.find((item) => item.firmUuid === firm_uuid);
-      if (!membership) throw new HttpError(403, "forbidden", "You do not belong to that firm.");
-      await db
-        .updateTable("cx_sessions")
-        .set({ firm_id: membership.firmId })
-        .where("token_hash", "=", session.tokenHash)
-        .execute();
-      const current = { ...session.user, firm: membership.summary };
-      return { ...current, permissions: await permissionsOf(db, membership.role) };
-    },
-  );
+      async (request) => {
+        const session = await currentSessionUser(db, request, firmsEnabled);
+        if (!session) throw new HttpError(401, "signed-out", "Please sign in.");
+        const { firm_uuid } = SelectFirmBody.parse(request.body);
+        const membership = session.memberships.find((item) => item.firmUuid === firm_uuid);
+        if (!membership) throw new HttpError(403, "forbidden", "You do not belong to that firm.");
+        await db
+          .updateTable("cx_sessions")
+          .set({ firm_id: membership.firmId })
+          .where("token_hash", "=", session.tokenHash)
+          .execute();
+        const current = { ...session.user, firm: membership.summary };
+        return { ...current, permissions: await permissionsOf(db, membership.role) };
+      },
+    );
 
   app.post(
     "/api/auth/logout",
@@ -308,11 +306,14 @@ export async function registerAuth(
       },
     },
     async (request, reply) => {
-      const session = await currentSessionUser(db, request);
+      const session = await currentSessionUser(db, request, firmsEnabled);
       if (!session) return reply.status(204).send();
       return {
         ...session.user,
-        permissions: await permissionsOf(db, session.user.firm?.role ?? session.user.role),
+        permissions: await permissionsOf(
+          db,
+          firmsEnabled ? (session.user.firm?.role ?? session.user.role) : session.user.role,
+        ),
       };
     },
   );

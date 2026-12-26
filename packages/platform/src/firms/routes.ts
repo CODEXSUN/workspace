@@ -82,6 +82,8 @@ export function registerFirmRoutes(app: FastifyInstance, db: Database) {
     },
     async (request, reply) => {
       const session = await signIn(db, request);
+      if (session.user.role !== "sa" && session.user.role !== "admin")
+        throw new HttpError(403, "forbidden", "Only an admin can create a firm.");
       const values = CreateFirm.parse(request.body);
       const id = await db
         .transaction()
@@ -210,6 +212,8 @@ export function registerFirmRoutes(app: FastifyInstance, db: Database) {
         .select(["id", "uuid", "name", "email"])
         .where("uuid", "=", input.user_uuid)
         .where("deleted_at", "is", null)
+        .where("status", "=", "active")
+        .where("is_active", "=", true)
         .executeTakeFirst();
       if (!target) throw new HttpError(404, "not-found", "User not found.");
       const existing = await db
@@ -260,15 +264,13 @@ export function registerFirmRoutes(app: FastifyInstance, db: Database) {
         },
         actor: actor(session, request.ip),
       });
-      return reply
-        .code(existing ? 200 : 201)
-        .send({
-          uuid: memberUuid,
-          user: { uuid: target.uuid, name: target.name, email: target.email },
-          firm: summary(firm, input.role),
-          role: input.role,
-          is_active: true,
-        });
+      return reply.code(existing ? 200 : 201).send({
+        uuid: memberUuid,
+        user: { uuid: target.uuid, name: target.name, email: target.email },
+        firm: summary(firm, input.role),
+        role: input.role,
+        is_active: true,
+      });
     },
   );
 

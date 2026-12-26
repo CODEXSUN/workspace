@@ -41,9 +41,13 @@ export async function registerPlatform(
   db: Database,
   modules: ModuleDefinition<never>[] = [],
 ): Promise<void> {
+  const firmsEnabled = modules.some((module) => module.firmScoped);
   await registerFileMultipart(app);
-  await registerAuth(app, db, { secure: process.env.NODE_ENV === "production" });
-  registerFirmRoutes(app, db);
+  await registerAuth(app, db, {
+    secure: process.env.NODE_ENV === "production",
+    firmsEnabled,
+  });
+  if (firmsEnabled) registerFirmRoutes(app, db);
   const created = await seedDeskUsers(db);
   if (created.length) app.log.info(`platform: created desk users ${created.join(", ")}`);
   await registerModules(app, db, modules);
