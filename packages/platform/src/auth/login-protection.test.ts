@@ -53,7 +53,7 @@ test("the limiter cleans expired keys and caps its memory", () => {
 test("forwarded addresses are used only for a configured direct proxy", () => {
   assert.equal(clientAddress("192.0.2.10", "203.0.113.5, 198.51.100.8", ""), "192.0.2.10");
   assert.equal(
-    clientAddress("192.0.2.10", "203.0.113.5, 198.51.100.8", "192.0.2.10"),
+    clientAddress("192.0.2.10", "198.51.100.77, 203.0.113.5, 198.51.100.8", "192.0.2.10, 198.51.100.8"),
     "203.0.113.5",
   );
   assert.equal(

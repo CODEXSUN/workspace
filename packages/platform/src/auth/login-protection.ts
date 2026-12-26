@@ -108,6 +108,10 @@ export function clientAddress(
   );
   if (!remoteAddress || !trusted.has(remote)) return remote;
   const header = Array.isArray(forwardedFor) ? forwardedFor.join(",") : forwardedFor ?? "";
-  const forwardedClient = header.split(",").map(normalizeAddress).find(Boolean);
+  const forwardedClient = header
+    .split(",")
+    .map(normalizeAddress)
+    .reverse()
+    .find((address) => address && !trusted.has(address));
   return forwardedClient ?? remote;
 }
