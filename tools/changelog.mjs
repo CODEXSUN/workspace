@@ -12,7 +12,12 @@ export function parseLatestVersionedChangelogEntry(changelogContent) {
     throw new Error(`Could not read latest versioned changelog entry from ${CHANGELOG_PATH}.`);
   }
 
-  const reference = Number.parseInt(match[3] ?? "", 10);
+  const stateStart = changelogContent.indexOf("## Version State");
+  const stateHeaderEnd = stateStart < 0 ? -1 : changelogContent.indexOf("\n", stateStart);
+  const nextStateHeading = stateHeaderEnd < 0 ? -1 : changelogContent.indexOf("\n## ", stateHeaderEnd + 1);
+  const state = stateStart < 0 ? "" : changelogContent.slice(stateHeaderEnd + 1, nextStateHeading < 0 ? changelogContent.length : nextStateHeading + 1);
+  const explicitReference = /^Reference:\s*#(\d+)\s*$/mu.exec(state)?.[1];
+  const reference = Number.parseInt(explicitReference ?? match[3] ?? "", 10);
   const title = match[4]?.trim();
 
   if (!Number.isInteger(reference) || reference < 0 || !title) {
