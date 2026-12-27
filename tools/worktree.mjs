@@ -116,7 +116,12 @@ function privateFiles(dir, found = [], top = dir) {
   }
   return found;
 }
-const ownRepos = dest => knownRepos().filter(repo => existsSync(join(targetFor(dest, repo), ".git"))).reverse();
+const commonDir = path => resolve(git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).toLowerCase();
+const ownRepos = dest => knownRepos().filter(repo => {
+  const target = targetFor(dest, repo);
+  if (!existsSync(join(target, ".git"))) return false;
+  try { return commonDir(target) === commonDir(join(root, repo)); } catch { return false; }
+}).reverse();
 // Why a worktree must stay. Empty = it can go.
 function reasonsToKeep(name) {
   const dest = join(worktreeRoot, name), reasons = [];
@@ -153,8 +158,8 @@ function clean(yes) {
     if (!ownRepos(join(worktreeRoot, name)).length) { console.log(`  stays  ${name}: not a worktree of ours, look by hand`); stay++; continue; }
     const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"] : Date.now() - lastUse(name) < 3 * 3600e3 ? ["used in the last 3 hours"] : reasonsToKeep(name);
     if (reasons.length) { console.log(`  stays  ${name}: ${reasons.join("; ")}`); stay++; continue; }
-    if (yes) remove(name, true); else console.log(`  free   ${name}`);
-    gone++;
+    try { if (yes) remove(name, true); else console.log(`  free   ${name}`); gone++; }
+    catch (error) { console.log(`  stays  ${name}: ${error.message.split("\n")[0]}`); stay++; }
   }
   console.log(`${gone} ${yes ? "removed" : "can go"}, ${stay} stay. Branches and databases are kept.${yes ? "" : " Remove them with: pnpm worktree clean --yes"}`);
 }
