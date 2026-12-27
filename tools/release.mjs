@@ -40,8 +40,8 @@ function versionState(content) {
   const current = /^Current version:\s*(\d+\.\d+\.\d+)\s*$/mu.exec(block)?.[1] ?? null;
   const tag = /^Release tag:\s*(v-\d+\.\d+\.\d+)\s*$/mu.exec(block)?.[1] ?? null;
   const label = /^Changelog label:\s*(v\s+\d+\.\d+\.\d+)\s*$/mu.exec(block)?.[1] ?? null;
-  const reference = /^Reference:\s*#(\d+)\s*$/mu.exec(block)?.[1];
-  return { current, tag, label, reference: reference === undefined ? null : Number(reference), block };
+  const reference = /^Reference:\s*#([\d.]+)\s*$/mu.exec(block)?.[1];
+  return { current, tag, label, reference: reference ?? null, block };
 }
 
 function logLocation(repo) {
@@ -378,8 +378,8 @@ function valueArg(args, flag) {
 function usage() {
   console.log([
     "Usage:",
-    "  pnpm release:prepare <repo folder> --title \"...\" --level fix|feature --database yes|no --notes <file>",
-    "  pnpm release:check <repo folder> [commit hash or subject]",
+    "  pnpm version:bump [repo folder] -- --title \"...\" [--database-update|--no-database-update] [--start 2.0.1]",
+    "  pnpm check:versions [repo folder]",
     "  pnpm release:status",
     "For --database yes, the notes file must include 'Migration: <path>' and 'Existing data: <effect>' lines, plus app change notes.",
   ].join("\n"));
@@ -388,21 +388,6 @@ function usage() {
 async function main(args) {
   const [command, repoArg, ...rest] = args;
   if (!command || command === "--help" || command === "help") return usage();
-  if (command === "prepare") {
-    if (!repoArg) throw new Error("release:prepare needs a repository folder.");
-    const result = await prepareRelease(resolve(ROOT, repoArg), {
-      title: valueArg(rest, "--title"), level: valueArg(rest, "--level"),
-      database: valueArg(rest, "--database"), notesPath: valueArg(rest, "--notes"),
-    });
-    console.log(`Prepared ${result.version}; no commit, merge, tag or push was created.`);
-    return;
-  }
-  if (command === "check") {
-    if (!repoArg) throw new Error("release:check needs a repository folder.");
-    const result = await checkRelease(resolve(ROOT, repoArg), rest[0]);
-    console.log(`Release check passed: ${result.commitSubject} (${result.version}).`);
-    return;
-  }
   if (command === "status") {
     console.log(formatStatusTable(await releaseStatus(ROOT)));
     return;

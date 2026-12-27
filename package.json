@@ -17,8 +17,6 @@
     "version:show": "node tools/version/version.mjs show",
     "version:bump": "node tools/version-bump.mjs",
     "changelog:append": "node tools/version/version.mjs append",
-    "release:prepare": "node tools/release.mjs prepare",
-    "release:check": "node tools/release.mjs check",
     "release:status": "node tools/release.mjs status",
     "check:versions": "node tools/check-versions.mjs",
     "test:tools": "node --test tools/version-bump.test.mjs tools/release.test.mjs tools/worktree-env.test.mjs tools/worktree-sync.test.mjs tools/worktree-clean.test.mjs",

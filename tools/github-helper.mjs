@@ -8,7 +8,10 @@ import { pathToFileURL } from "node:url";
 import { formatChangelogCommitSubject, readLatestVersionedChangelogEntry } from "./changelog.mjs";
 import { bumpNextVersion } from "./version-bump.mjs";
 
-const ROOT = resolve(import.meta.dirname, "..");
+const ARGS = process.argv.slice(2);
+const ROOT = resolve(ARGS[0] && !ARGS[0].startsWith("--") ? ARGS[0] : process.cwd());
+const ADD_PATHS = new Set(ARGS.flatMap((arg, index) => arg === "--add" && ARGS[index + 1] ? ARGS[index + 1].split(",") : []));
+const YES = ARGS.includes("--yes");
 
 function run(cmd, opts = {}) {
   const stdio = opts.silent ? "pipe" : "inherit";
@@ -148,7 +151,7 @@ async function main() {
     return;
   }
 
-  const message = await withPrompt(async (ask) => {
+  const message = YES ? defaultMessage : await withPrompt(async (ask) => {
     console.log(
       renderReviewBox({
         fileCount: files.length,
@@ -182,21 +185,30 @@ async function main() {
     return subject;
   });
 
-  checkAndPull();
-
-  console.log("  > git add -A");
-  runGit(["add", "-A"]);
+  const hasRemote = runGitQuiet(["remote"]).length > 0;
+  if (hasRemote) await checkAndPull();
+  const selected = files.map((line) => line.slice(3).replace(/^["]|["]$/gu, "")).filter(Boolean);
+  const refused = selected.filter((file) => /(?:^|\/)(?:\.env(?:\.|$)|[^/]*\.(?:pem|key|p12|pfx|sql|sqlite|db|bak|backup)|\.private-backup(?:\/|$)|assets(?:\/|$))/iu.test(file.replaceAll("\\", "/")));
+  if (refused.length) throw new Error(`Refusing protected paths: ${refused.join(", ")}`);
+  const untracked = files.filter((line) => line.startsWith("?? ")).map((line) => line.slice(3));
+  const unconfirmed = untracked.filter((file) => !ADD_PATHS.has(file));
+  if (unconfirmed.length) throw new Error(`Name new files with --add: ${unconfirmed.join(", ")}`);
+  if (selected.length) {
+    console.log(`  > git add -- ${selected.join(" ")}`);
+    runGit(["add", "--", ...selected]);
+  }
 
   console.log(`  > git commit -m "${message}"`);
   runGit(["commit", "-m", message]);
 
-  console.log("  > git push");
-  runGit(["push"]);
+  if (hasRemote) {
+    runGit(["push"]);
+  } else console.log("  No GitHub address; commit created without push.");
 
   console.log(`\n  Done - ${message}\n`);
 }
 
-function checkAndPull() {
+async function checkAndPull() {
   const upstream = runGitQuiet([
     "rev-parse",
     "--abbrev-ref",
@@ -218,8 +230,13 @@ function checkAndPull() {
   }
 
   console.log(`  Branch is behind ${upstream} by ${behind} commit(s).`);
+  if (!YES && !await withPrompt(async (ask) => isYes(await ask("  GitHub is newer. Pull with rebase and autostash? [y/N]: ")))) throw new Error("Pull declined; no files were committed or pushed.");
   console.log("  > git pull --rebase --autostash");
-  runGit(["-c", "maintenance.auto=false", "-c", "gc.auto=0", "pull", "--rebase", "--autostash"]);
+  try { runGit(["-c", "maintenance.auto=false", "-c", "gc.auto=0", "pull", "--rebase", "--autostash"]); }
+  catch (error) {
+    try { runGit(["rebase", "--abort"], { silent: true }); } catch { /* no rebase to abort */ }
+    throw new Error(`Pull/rebase stopped safely; nothing was pushed. ${error.message}`);
+  }
   console.log("");
 }
 

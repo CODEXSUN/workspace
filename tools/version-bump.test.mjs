@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { bumpPatch, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
+import { bumpNextVersion, bumpPatch, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
 
 test("bumps only a complete three-part numeric version", () => {
   assert.equal(bumpPatch("1.0.55"), "1.0.56");
+  assert.equal(bumpPatch("1.0.99"), "1.1.1");
+  assert.equal(bumpPatch("1.1.99"), "1.2.1");
+  assert.equal(bumpPatch("2.0.99"), "2.1.1");
   assert.throws(() => bumpPatch("1.0.55beta"), /Unsupported version format/u);
   assert.throws(() => bumpPatch("1.0"), /Unsupported version format/u);
   assert.throws(() => bumpPatch("1.0.5.5"), /Unsupported version format/u);
@@ -24,6 +28,8 @@ test("workspace package list covers the root and matching packages", () => {
       mkdirSync(resolve(root, dir), { recursive: true });
       writeFileSync(resolve(root, dir, "package.json"), JSON.stringify(pkg));
     }
+    mkdirSync(resolve(root, "assist/documentation"), { recursive: true });
+    writeFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "# Changelog\n\n## v-1.0.0\n\n### [v 1.0.0] 2026-12-27 9:05 pm - First\n");
     const files = findWorkspacePackageFiles(root).map((file) =>
       file.slice(root.length + 1).replaceAll("\\", "/"),
     );
@@ -39,5 +45,34 @@ test("workspace package list covers the root and matching packages", () => {
       plan.packageFiles.find((file) => file.file === "devkits/uiux/package.json").currentVersion,
       "1.0.3",
     );
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("bump updates every package, nested app versions, lock ranges, and detects committed migrations", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "release-bump-"));
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  try {
+    const put = (file, text) => { mkdirSync(resolve(root, file, ".."), { recursive: true }); writeFileSync(resolve(root, file), text); };
+    put("package.json", JSON.stringify({ name: "sample", version: "1.0.1" }, null, 2));
+    put("shared/package.json", JSON.stringify({ name: "@codexsun/shared", version: "0.4.0" }, null, 2));
+    put("apps/desktop/package.json", JSON.stringify({ name: "desktop", version: "0.3.0", dependencies: { "@codexsun/shared": "^0.4.0" } }, null, 2));
+    put("apps/desktop/src-tauri/tauri.conf.json", JSON.stringify({ version: "0.3.0" }));
+    put("apps/desktop/src-tauri/Cargo.toml", "[package]\nname = \"desktop\"\nversion = \"0.3.0\"\n\n[dependencies]\nversion = \"9.9.9\"\n");
+    put("pnpm-lock.yaml", "lockfileVersion: '9.0'\n\nimporters:\n  .:\n    name: sample\n  ./apps/desktop:\n    dependencies:\n      '@codexsun/shared':\n        specifier: ^0.4.0\n        version: link:../../shared\npackages: {}\n");
+    put("assist/documentation/CHANGELOG.md", "# Changelog\n\n## Version State\n\nCurrent version: 1.0.1\nRelease tag: v-1.0.1\nChangelog label: v 1.0.1\nReference: #1\n\n## v-1.0.1\n\n### [v 1.0.1] 2026-12-27 9:05 pm - Initial release\n\n#### Database Changes\n\n- Database update: No.\n\n#### App Codebase Changes\n\n- Initial release.\n");
+    git("init", "-q", "-b", "main"); git("config", "user.name", "Release Test"); git("config", "user.email", "release-test@example.invalid");
+    git("add", "."); git("commit", "-qm", "#1 - Initial release");
+    put("apps/desktop/migrations/001-add-table.sql", "CREATE TABLE sample (id integer);\n");
+    git("add", "."); git("commit", "-qm", "Add migration");
+    const result = bumpNextVersion(root, "Add release summary");
+    assert.equal(result.nextVersion, "1.0.2");
+    assert.equal(result.reference, "2");
+    assert.equal(result.databaseUpdate.hasUpdate, true);
+    assert.equal(JSON.parse(readFileSync(resolve(root, "shared/package.json"), "utf8")).version, "1.0.2");
+    assert.equal(JSON.parse(readFileSync(resolve(root, "apps/desktop/package.json"), "utf8")).dependencies["@codexsun/shared"], "^1.0.2");
+    assert.equal(JSON.parse(readFileSync(resolve(root, "apps/desktop/src-tauri/tauri.conf.json"), "utf8")).version, "1.0.2");
+    assert.match(readFileSync(resolve(root, "apps/desktop/src-tauri/Cargo.toml"), "utf8"), /^version = "1\.0\.2"$/mu);
+    assert.match(readFileSync(resolve(root, "pnpm-lock.yaml"), "utf8"), /specifier: \^1\.0\.2/u);
+    assert.match(readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8"), /Reference: #2[\s\S]*Database update: Yes\./u);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });

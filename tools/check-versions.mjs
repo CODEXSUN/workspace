@@ -1,137 +1,116 @@
 #!/usr/bin/env node
 
-import { existsSync, readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { findWorkspacePackageFiles } from "./version-bump.mjs";
+import { releaseReference } from "./changelog.mjs";
+import { changedFilesSinceRelease, findWorkspacePackageFiles, isDatabaseUpdateFile } from "./version-bump.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
-const CHANGELOG_PATH = join(ROOT, "assist", "documentation", "CHANGELOG.md");
-const WINDOWS_TAURI_CONFIG = join(
-  ROOT,
-  "apps",
-  "platform",
-  "windows",
-  "src-tauri",
-  "tauri.conf.json",
-);
-const WINDOWS_CARGO_MANIFEST = join(ROOT, "apps", "platform", "windows", "src-tauri", "Cargo.toml");
 
-function readJson(file) {
-  return JSON.parse(readFileSync(file, "utf8"));
+function readJson(file) { return JSON.parse(readFileSync(file, "utf8")); }
+function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"); }
+
+function nestedFiles(rootDir) {
+  const found = [];
+  const walk = (dir) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      if (!entry.isDirectory() || [".git", "node_modules", ".pnpm", "dist", "build", "target", "templates"].includes(entry.name) || entry.name.startsWith(".temp")) continue;
+      const child = join(dir, entry.name);
+      for (const name of ["tauri.conf.json", "cx.app.json", "Cargo.toml"]) if (existsSync(join(child, name))) found.push(join(child, name));
+      walk(child);
+    }
+  };
+  walk(rootDir);
+  return found;
 }
 
-function readRootVersion(rootDir) {
-  return String(readJson(join(rootDir, "package.json")).version);
-}
-
-function checkVersions(rootDir) {
+export function checkVersions(rootDir = ROOT) {
+  const repo = resolve(rootDir);
   const failures = [];
-  const rootVersion = readRootVersion(rootDir);
-
-  for (const file of findWorkspacePackageFiles(rootDir)) {
-    const pkg = readJson(file);
-    if (String(pkg.version) !== rootVersion) {
-      failures.push(
-        `${relative(rootDir, file)} version is ${pkg.version}; expected ${rootVersion}.`,
-      );
-    }
-  }
-
-  if (existsSync(join(rootDir, "package-lock.json"))) {
-    const lock = readJson(join(rootDir, "package-lock.json"));
-    if (String(lock.version) !== rootVersion) {
-      failures.push(`package-lock.json version is ${lock.version}; expected ${rootVersion}.`);
-    }
-
-    const rootLock = lock.packages?.[""];
-    if (rootLock?.version && String(rootLock.version) !== rootVersion) {
-      failures.push(
-        `package-lock root package version is ${rootLock.version}; expected ${rootVersion}.`,
-      );
-    }
-  }
-
-  const changelog = readFileSync(CHANGELOG_PATH, "utf8");
-  const expectedTag = `v-${rootVersion}`;
-  const expectedLabel = `v ${rootVersion}`;
-
-  if (!new RegExp(`Current version:\\s*${escapeRegExp(rootVersion)}\\b`, "u").test(changelog)) {
-    failures.push(`Changelog Version State current version must be ${rootVersion}.`);
-  }
-
-  if (!new RegExp(`Release tag:\\s*${escapeRegExp(expectedTag)}\\b`, "u").test(changelog)) {
-    failures.push(`Changelog Version State release tag must be ${expectedTag}.`);
-  }
-
-  if (!new RegExp(`Changelog label:\\s*${escapeRegExp(expectedLabel)}\\b`, "u").test(changelog)) {
-    failures.push(`Changelog Version State label must be ${expectedLabel}.`);
-  }
-
-  if (!changelog.includes(`## ${expectedTag}`)) {
-    failures.push(`Changelog must contain section ## ${expectedTag}.`);
-  }
-
-  if (existsSync(WINDOWS_TAURI_CONFIG)) {
-    const packageVersion = String(readJson(WINDOWS_TAURI_CONFIG).version ?? "");
-    if (packageVersion !== rootVersion) {
-      failures.push(
-        `Windows tauri.conf.json version is ${packageVersion}; expected ${rootVersion}.`,
-      );
-    }
-  }
-
-  if (existsSync(WINDOWS_CARGO_MANIFEST)) {
-    const cargoManifest = readFileSync(WINDOWS_CARGO_MANIFEST, "utf8");
-    const packageVersion = cargoManifest.match(/^version\s*=\s*"([^"]+)"/mu)?.[1];
-    if (packageVersion !== rootVersion) {
-      failures.push(
-        `Windows Cargo.toml version is ${packageVersion ?? "missing"}; expected ${rootVersion}.`,
-      );
-    }
-  }
-
-  const deploymentSample = join(rootDir, ".container", "deploy.env.sample");
-  if (existsSync(deploymentSample)) {
-    const values = Object.fromEntries(
-      readFileSync(deploymentSample, "utf8")
-        .split(/\r?\n/u)
-        .map((line) => line.match(/^([A-Z][A-Z0-9_]*)=(.*)$/u))
-        .filter(Boolean)
-        .map((match) => [match[1], match[2]]),
-    );
-    for (const key of [
-      "CXAPP_VERSION",
-      "BILLING_STACK_API_IMAGE_TAG",
-      "BILLING_STACK_WEB_IMAGE_TAG",
-      "BILLING_STACK_MIGRATIONS_IMAGE_TAG",
-    ]) {
-      if (values[key] !== rootVersion) {
-        failures.push(`.container/deploy.env.sample ${key} must be ${rootVersion}.`);
+  const rootPkg = readJson(join(repo, "package.json"));
+  const version = String(rootPkg.version);
+  const packages = findWorkspacePackageFiles(repo).map((file) => ({ file, pkg: readJson(file) }));
+  const packageVersions = new Map(packages.filter(({ pkg }) => pkg.name).map(({ pkg }) => [pkg.name, version]));
+  for (const { file, pkg } of packages) {
+    if (pkg.version !== undefined && String(pkg.version) !== version) failures.push(`${relative(repo, file)} version is ${pkg.version}; expected ${version}.`);
+    for (const group of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+      for (const [name, spec] of Object.entries(pkg[group] ?? {})) {
+        if (!packageVersions.has(name) || /^(?:workspace:|file:|link:)/u.test(String(spec))) continue;
+        const range = /^([~^]?)(\d+\.\d+\.\d+)$/u.exec(String(spec));
+        if (!range) continue;
+        const expected = `${range[1]}${version}`;
+        if (spec !== expected) failures.push(`${relative(repo, file)} ${group}.${name} is ${spec}; expected ${expected}.`);
       }
     }
   }
 
-  return {
-    failures,
-    rootVersion,
-  };
-}
+  const lockFile = join(repo, "pnpm-lock.yaml");
+  if (existsSync(lockFile)) {
+    const lock = readFileSync(lockFile, "utf8");
+    for (const { file, pkg } of packages) {
+      if (!pkg.name) continue;
+      const dir = relative(repo, dirname(file)).replaceAll("\\", "/") || ".";
+      const importer = dir === "." ? "." : `./${dir}`;
+      const section = new RegExp(`^  ${escapeRegex(importer)}:\\n([\\s\\S]*?)(?=^  [^ ]|^importers:|^packages:|^snapshots:|$(?![\\s\\S]))`, "mu").exec(lock)?.[1] ?? "";
+      for (const group of ["dependencies", "devDependencies", "optionalDependencies"]) {
+        for (const [name, spec] of Object.entries(pkg[group] ?? {})) {
+          if (!packageVersions.has(name) || /^(?:workspace:|file:|link:)/u.test(String(spec))) continue;
+          const range = /^([~^]?)(\d+\.\d+\.\d+)$/u.exec(String(spec));
+          if (!range) continue;
+          const escaped = escapeRegex(name);
+          const actual = new RegExp(`^      ${escaped}:\\n        specifier: (.+)$`, "mu").exec(section)?.[1];
+          const expected = `${range[1]}${version}`;
+          if (actual !== expected) failures.push(`pnpm-lock.yaml ${importer} ${name} specifier is ${actual ?? "missing"}; expected ${expected}.`);
+        }
+      }
+    }
+  }
 
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const logPath = existsSync(join(repo, "assist", "documentation", "CHANGELOG.md"))
+    ? join(repo, "assist", "documentation", "CHANGELOG.md") : join(repo, "CHANGELOG.md");
+  if (existsSync(logPath)) {
+    const content = readFileSync(logPath, "utf8");
+    const stateStart = content.indexOf("## Version State");
+    const nextHeading = stateStart < 0 ? -1 : content.indexOf("\n## ", content.indexOf("\n", stateStart) + 1);
+    const state = stateStart < 0 ? "" : content.slice(stateStart, nextHeading < 0 ? content.length : nextHeading);
+    const reference = releaseReference(version);
+    for (const [label, expected] of [["Current version", version], ["Release tag", `v-${version}`], ["Changelog label", `v ${version}`], ["Reference", `#${reference}`]]) {
+      if (!new RegExp(`^${escapeRegex(label)}:\\s*${escapeRegex(expected)}\\s*$`, "mu").test(state)) failures.push(`Version State ${label} must be ${expected}.`);
+    }
+    const latestStart = /^## v-(\d+\.\d+\.\d+)\s*$/mu.exec(content);
+    const latestEnd = latestStart ? content.indexOf("\n## ", latestStart.index + latestStart[0].length) : -1;
+    const latestVersion = latestStart?.[1];
+    if (!latestVersion || latestVersion !== version) failures.push(`Newest changelog entry must be v-${version}.`);
+    const db = latestStart ? content.slice(latestStart.index, latestEnd < 0 ? content.length : latestEnd) : "";
+    if (!/^#### Database Changes\s*$/mu.test(db) || !/^- Database update: (?:Yes|No)\./mu.test(db) || !/^#### App Codebase Changes\s*$/mu.test(db)) failures.push("Newest changelog entry is missing a required release section or database line.");
+    if (/^- Database update: Yes\./mu.test(db) && (!/^- Migration:\s*\S.+$/mu.test(db) || !/^- Existing data:\s*\S.+$/mu.test(db))) failures.push("Database update Yes must name the migration and explain existing-data handling.");
+    const migrationFiles = changedFilesSinceRelease(repo).filter(isDatabaseUpdateFile);
+    if (migrationFiles.length && !/^- Database update: Yes\./mu.test(db)) failures.push(`Migration files changed but database line says No: ${migrationFiles.join(", ")}.`);
+  } else failures.push("No CHANGELOG.md found.");
+
+  for (const file of nestedFiles(repo)) {
+    if (file.endsWith("tauri.conf.json") || file.endsWith("cx.app.json")) {
+      const data = readJson(file);
+      if (data.version !== undefined && String(data.version) !== version) failures.push(`${relative(repo, file)} version is ${data.version}; expected ${version}.`);
+    } else {
+      const text = readFileSync(file, "utf8");
+      const section = /^\[package\]([\s\S]*?)(?=^\[|$)/mu.exec(text)?.[1] ?? "";
+      const actual = /^version\s*=\s*"([^"]+)"/mu.exec(section)?.[1];
+      if (actual && actual !== version) failures.push(`${relative(repo, file)} version is ${actual}; expected ${version}.`);
+    }
+  }
+  return { failures, rootVersion: version };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const result = checkVersions(ROOT);
-
-  if (result.failures.length > 0) {
+  const target = process.argv[2] ? resolve(process.argv[2]) : ROOT;
+  const result = checkVersions(target);
+  if (result.failures.length) {
     console.error(`Version check failed for ${result.rootVersion}:`);
-    for (const failure of result.failures) {
-      console.error(`- ${failure}`);
-    }
-    process.exit(1);
-  }
-
-  console.log(`Version check passed for ${result.rootVersion}.`);
+    for (const failure of result.failures) console.error(`- ${failure}`);
+    process.exitCode = 1;
+  } else console.log(`Version check passed for ${result.rootVersion}.`);
 }
