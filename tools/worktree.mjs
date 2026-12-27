@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Create a buildable worktree for the root and its nested repositories.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configuredPorts, createWorktreeEnv, envEntries, hasFixedWebPort } from "./worktree-env.mjs";
@@ -105,10 +105,65 @@ async function add(name) {
   console.log(`\nNext: cd worktree\\${name} && pnpm install && pnpm -r --if-present typecheck`);
   console.log("Start the app to create its database and run migrations. Platform apps seed the first desk logins from the SA/ADMIN/USER settings in .env on first start.");
 }
-function remove(name) {
+// Files git does not show, but which nobody can make again.
+function privateFiles(dir, found = [], top = dir) {
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, e.name);
+    if (e.isDirectory()) {
+      if (e.name === ".private-backup") found.push(relative(top, path));
+      else if (e.name !== "node_modules" && e.name !== ".git") privateFiles(path, found, top);
+    } else if (/\.(sql|dump|bak|pfx|p12|pem|key)$/i.test(e.name)) found.push(relative(top, path));
+  }
+  return found;
+}
+const ownRepos = dest => knownRepos().filter(repo => existsSync(join(targetFor(dest, repo), ".git"))).reverse();
+// Why a worktree must stay. Empty = it can go.
+function reasonsToKeep(name) {
+  const dest = join(worktreeRoot, name), reasons = [];
+  let tracked = new Set();
+  for (const repo of ownRepos(dest)) {
+    const target = targetFor(dest, repo);
+    const own = repo === "." ? ownRepos(dest).filter(r => r !== ".") : [];
+    const unsaved = git(target, ["status", "--porcelain", "--untracked-files=normal"]).split("\n").map(l => l.replace(/^.{1,2}\s+/, "").replace(/"/g, ""))
+      .filter(p => p && p !== "pnpm-lock.yaml" && !(repo === "packages/ui" && GENERATED.has(p)) && !own.some(r => r === p.replace(/\/$/, "") || r.startsWith(p)));
+    if (unsaved.length) reasons.push(`${repo}: ${unsaved.length} unsaved (${unsaved.slice(0, 3).join(", ")})`);
+    if (!git(join(root, repo), ["branch", "--list", "main"])) reasons.push(`${repo}: no main to compare`);
+    else {
+      const ahead = Number(git(target, ["rev-list", "--count", "main..HEAD"]));
+      if (ahead) reasons.push(`${repo}: ${ahead} commits not in main`);
+    }
+    for (const p of git(target, ["ls-files", "--", "*.sql", "*.pem", "*.key", "*.pfx"]).split("\n")) if (p) tracked.add(join(repo, p));
+  }
+  const priv = privateFiles(dest).filter(p => !tracked.has(p));
+  if (priv.length) reasons.push(`private or backup files: ${priv.slice(0, 3).join(", ")}`);
+  if (!reasons.length) {
+    // Windows refuses to rename a folder a program works in.
+    try { renameSync(dest, dest + ".try"); renameSync(dest + ".try", dest); } catch { reasons.push("a program runs in it"); }
+  }
+  return reasons;
+}
+const lastUse = name => Math.max(...ownRepos(join(worktreeRoot, name)).map(repo => {
+  const gitDir = git(targetFor(join(worktreeRoot, name), repo), ["rev-parse", "--absolute-git-dir"]);
+  return statSync(join(gitDir, "logs/HEAD")).mtimeMs;
+}));
+function clean(yes) {
+  const keep = new Set([...Object.keys(STACKS), ...(option("--keep")?.split(",") ?? [])]);
+  let gone = 0, stay = 0;
+  for (const name of directories(worktreeRoot)) {
+    if (!ownRepos(join(worktreeRoot, name)).length) { console.log(`  stays  ${name}: not a worktree of ours, look by hand`); stay++; continue; }
+    const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"] : Date.now() - lastUse(name) < 3 * 3600e3 ? ["used in the last 3 hours"] : reasonsToKeep(name);
+    if (reasons.length) { console.log(`  stays  ${name}: ${reasons.join("; ")}`); stay++; continue; }
+    if (yes) remove(name, true); else console.log(`  free   ${name}`);
+    gone++;
+  }
+  console.log(`${gone} ${yes ? "removed" : "can go"}, ${stay} stay. Branches and databases are kept.${yes ? "" : " Remove them with: pnpm worktree clean --yes"}`);
+}
+function remove(name, checked = false) {
   const dest = join(worktreeRoot, name);
   if (!existsSync(dest)) throw new Error(`Worktree '${name}' does not exist`);
-  const repos = knownRepos().filter(repo => existsSync(join(targetFor(dest, repo), ".git"))).reverse();
+  const reasons = checked ? [] : reasonsToKeep(name);
+  if (reasons.length) throw new Error(`'${name}' stays: ${reasons.join("; ")}. Commit and merge first.`);
+  const repos = ownRepos(dest);
   for (const repo of repos) {
     const db = dbAt(targetFor(dest, repo));
     if (db) console.log(`  ${repo}: database ${db} is kept`);
@@ -176,11 +231,12 @@ function list() {
 try {
   const [command, name] = args;
   if (command === "list") list();
+  else if (command === "clean") clean(args.includes("--yes"));
   else if (["add", "remove", "sync"].includes(command) && name && /^[a-z0-9][a-z0-9_-]*$/i.test(name)) {
     if (command === "add") await add(name);
     else if (command === "sync") sync(name);
     else remove(name);
-  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name>");
+  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name> | wt clean [--yes] [--keep a,b]");
 } catch (error) {
   console.error(`wt: ${error.message}`);
   process.exitCode = 1;
