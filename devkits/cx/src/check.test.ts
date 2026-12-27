@@ -269,6 +269,18 @@ test("check tells older ref pages to regenerate", () => {
   }
 });
 
+test("check resolves an app ID when its folder has a different name", () => {
+  const root = mkdtempSync(join(tmpdir(), "cx-check-renamed-folder-"));
+  const appRoot = join(root, "apps", "logicx3s");
+  mkdirSync(appRoot, { recursive: true });
+  writeFileSync(join(appRoot, "cx.app.json"), JSON.stringify({ name: "logic3s", entities: [] }));
+  try {
+    assert.equal(checkApp(root, "logic3s"), 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("check rejects hand-written tick configs and missing tick modules", () => {
   const f = fixture();
   try {

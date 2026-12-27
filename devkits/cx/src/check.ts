@@ -95,9 +95,22 @@ function tickExpressionPattern(module: Module, field: NonNullable<Module["fields
 }
 
 export function checkApp(root: string, appSlug: string): number {
-  const appRoot = join(root, "apps", appSlug);
+  const appsRoot = join(root, "apps");
+  if (!existsSync(appsRoot)) throw new Error(`App ${appSlug} does not exist.`);
+  const directAppRoot = join(appsRoot, appSlug);
+  const appRoot = existsSync(join(directAppRoot, "cx.app.json"))
+    ? directAppRoot
+    : readdirSync(appsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(appsRoot, entry.name))
+        .find((candidate) => {
+          const candidateConfig = join(candidate, "cx.app.json");
+          if (!existsSync(candidateConfig)) return false;
+          const parsed = JSON.parse(readFileSync(candidateConfig, "utf8")) as { name?: string };
+          return parsed.name === appSlug;
+        });
+  if (!appRoot) throw new Error(`App ${appSlug} does not exist.`);
   const configPath = join(appRoot, "cx.app.json");
-  if (!existsSync(configPath)) throw new Error(`App ${appSlug} does not exist.`);
   const config = JSON.parse(readFileSync(configPath, "utf8")) as { entities: Module[] };
   const modules = config.entities.filter((item) => item.kind === "module");
   const known = new Set(modules.map((item) => item.slug));
