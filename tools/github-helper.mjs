@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { formatChangelogCommitSubject, readLatestVersionedChangelogEntry } from "./changelog.mjs";
+import { checkVersions } from "./check-versions.mjs";
 import { bumpNextVersion } from "./version-bump.mjs";
 
 const ARGS = process.argv.slice(2);
@@ -43,6 +44,33 @@ function runGitQuiet(args) {
   } catch {
     return "";
   }
+}
+
+export function isProtectedPath(file) {
+  const normalized = file.replaceAll("\\", "/");
+  return /(?:^|\/)(?:\.env(?:\.|$)|\.private-backup(?:\/|$)|assets(?:\/|$)|backups?(?:\/|$))/iu.test(normalized) ||
+    /(?:^|\/)[^/]*\.(?:pem|key|p12|pfx|p8|pub|crt|cer|der|sql(?:\.[^/]*)?|dump|sqlite\d*|db\d*|bak|backup|old|orig)$/iu.test(normalized) ||
+    /(?:^|\/)(?:id_rsa|id_ed25519|id_ecdsa|id_dsa)(?:$|[._-])/iu.test(normalized);
+}
+
+function gitAt(repo, args, silent = true) {
+  const output = execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: silent ? ["ignore", "pipe", "pipe"] : "inherit" });
+  return output?.trim() ?? "";
+}
+
+export async function fetchAndRebase(repo, confirmPull) {
+  let upstream = "";
+  try { upstream = gitAt(repo, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"]); } catch { return { upstream: null, behind: 0 }; }
+  gitAt(repo, ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--quiet"], false);
+  const behind = Number(gitAt(repo, ["rev-list", "--count", `HEAD..${upstream}`]) || 0);
+  if (!behind) return { upstream, behind };
+  if (!await confirmPull(upstream, behind)) throw new Error("Pull declined; no files were committed or pushed.");
+  try { gitAt(repo, ["-c", "maintenance.auto=false", "-c", "gc.auto=0", "pull", "--rebase", "--autostash"], false); }
+  catch (error) {
+    try { gitAt(repo, ["rebase", "--abort"]); } catch { /* no rebase remains to abort */ }
+    throw new Error(`Pull/rebase stopped safely; nothing was pushed. ${error.message}`);
+  }
+  return { upstream, behind };
 }
 
 async function withPrompt(callback) {
@@ -176,6 +204,7 @@ async function main() {
 
     const answer = await ask(`  Commit message [${defaultMessage}]: `, defaultMessage);
     const subject = answer.trim() || defaultMessage;
+    if (subject !== defaultMessage) throw new Error(`Commit subject must match the newest changelog entry: ${defaultMessage}`);
     const confirm = await ask("  Continue with pull, commit, and push? [y/N]: ");
 
     if (!isYes(confirm)) {
@@ -185,14 +214,18 @@ async function main() {
     return subject;
   });
 
-  const hasRemote = runGitQuiet(["remote"]).length > 0;
-  if (hasRemote) await checkAndPull();
   const selected = files.map((line) => line.slice(3).replace(/^["]|["]$/gu, "")).filter(Boolean);
-  const refused = selected.filter((file) => /(?:^|\/)(?:\.env(?:\.|$)|[^/]*\.(?:pem|key|p12|pfx|sql|sqlite|db|bak|backup)|\.private-backup(?:\/|$)|assets(?:\/|$))/iu.test(file.replaceAll("\\", "/")));
+  const refused = selected.filter(isProtectedPath);
   if (refused.length) throw new Error(`Refusing protected paths: ${refused.join(", ")}`);
   const untracked = files.filter((line) => line.startsWith("?? ")).map((line) => line.slice(3));
   const unconfirmed = untracked.filter((file) => !ADD_PATHS.has(file));
   if (unconfirmed.length) throw new Error(`Name new files with --add: ${unconfirmed.join(", ")}`);
+  const hasRemote = runGitQuiet(["remote"]).length > 0;
+  if (hasRemote) await checkAndPull();
+  const versionCheck = checkVersions(ROOT);
+  if (versionCheck.failures.length) throw new Error(`Release check failed after fetch/rebase:\n${versionCheck.failures.join("\n")}`);
+  const currentSubject = formatChangelogCommitSubject(readLatestVersionedChangelogEntry(ROOT));
+  if (message !== currentSubject) throw new Error(`Release entry changed during pull; review the current subject: ${currentSubject}`);
   if (selected.length) {
     console.log(`  > git add -- ${selected.join(" ")}`);
     runGit(["add", "--", ...selected]);
@@ -209,34 +242,21 @@ async function main() {
 }
 
 async function checkAndPull() {
-  const upstream = runGitQuiet([
-    "rev-parse",
-    "--abbrev-ref",
-    "--symbolic-full-name",
-    "@{upstream}",
-  ]);
-  if (!upstream) {
+  console.log("\n  > git fetch");
+  const result = await fetchAndRebase(ROOT, async (upstream, behind) => {
+    console.log(`  Branch is behind ${upstream} by ${behind} commit(s).`);
+    if (YES) return true;
+    return withPrompt(async (ask) => isYes(await ask("  GitHub is newer. Pull with rebase and autostash? [y/N]: ")));
+  });
+  if (!result.upstream) {
     console.log("\n  No upstream branch found. Skipping pull.\n");
     return;
   }
-
-  console.log("\n  > git fetch");
-  runGit(["-c", "maintenance.auto=false", "-c", "gc.auto=0", "fetch", "--quiet"]);
-
-  const behind = Number(runGitQuiet(["rev-list", "--count", `HEAD..${upstream}`]) || 0);
-  if (!behind) {
+  if (!result.behind) {
     console.log("  Already up to date.\n");
     return;
   }
-
-  console.log(`  Branch is behind ${upstream} by ${behind} commit(s).`);
-  if (!YES && !await withPrompt(async (ask) => isYes(await ask("  GitHub is newer. Pull with rebase and autostash? [y/N]: ")))) throw new Error("Pull declined; no files were committed or pushed.");
   console.log("  > git pull --rebase --autostash");
-  try { runGit(["-c", "maintenance.auto=false", "-c", "gc.auto=0", "pull", "--rebase", "--autostash"]); }
-  catch (error) {
-    try { runGit(["rebase", "--abort"], { silent: true }); } catch { /* no rebase to abort */ }
-    throw new Error(`Pull/rebase stopped safely; nothing was pushed. ${error.message}`);
-  }
   console.log("");
 }
 

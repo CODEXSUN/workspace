@@ -48,5 +48,7 @@ test("version checker accepts an aligned temporary repository", async () => {
       "## v-2.0.3", "### [v 2.0.3] 2026-12-27 9:05 pm - Current release", "", "#### Database Changes", "", "- Database update: No.", "", "#### App Codebase Changes", "", "- Current release format.", "",
     ].join("\n"));
     assert.deepEqual(checkVersions(repo).failures, []);
+    assert.deepEqual(checkVersions(repo, "#2.0.3 - Current release").failures, []);
+    assert.match(checkVersions(repo, "#3 - Current release").failures.join("\n"), /Commit subject/u);
   } finally { await rm(repo, { recursive: true, force: true }); }
 });

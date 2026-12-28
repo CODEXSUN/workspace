@@ -19,7 +19,7 @@
     "changelog:append": "node tools/version/version.mjs append",
     "release:status": "node tools/release.mjs status",
     "check:versions": "node tools/check-versions.mjs",
-    "test:tools": "node --test tools/version-bump.test.mjs tools/release.test.mjs tools/worktree-env.test.mjs tools/worktree-sync.test.mjs tools/worktree-clean.test.mjs",
+    "test:tools": "node --test tools/version-bump.test.mjs tools/release.test.mjs tools/github-helper.test.mjs tools/worktree-env.test.mjs tools/worktree-sync.test.mjs tools/worktree-clean.test.mjs",
     "lint": "pnpm exec biome check .",
     "format": "pnpm exec biome check --write .",
     "test": "node --test tools/release.test.mjs && pnpm -r --if-present test",

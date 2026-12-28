@@ -76,3 +76,19 @@ test("bump updates every package, nested app versions, lock ranges, and detects 
     assert.match(readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8"), /Reference: #2[\s\S]*Database update: Yes\./u);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test("clean start writes the previous version and can only be used once", () => {
+  const parent = mkdtempSync(resolve(tmpdir(), "release-start-"));
+  const root = resolve(parent, "coditz");
+  try {
+    mkdirSync(resolve(root, "assist/documentation"), { recursive: true });
+    writeFileSync(resolve(root, "package.json"), JSON.stringify({ name: "coditz", version: "1.52.2" }, null, 2));
+    writeFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "# Changelog\n\n## v-1.52.2\n\n### [v 1.52.2] 2026-12-27 9:05 pm - Old release\n");
+    const result = bumpNextVersion(root, "Clean start", { startVersion: "2.0.1" });
+    assert.equal(result.nextVersion, "2.0.1");
+    assert.equal(result.reference, "2.0.1");
+    const log = readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8");
+    assert.match(log, /Numbering starts again; before: 1\.52\.2\./u);
+    assert.throws(() => bumpNextVersion(root, "Clean start again", { startVersion: "2.0.1" }), /only be used before/u);
+  } finally { rmSync(parent, { recursive: true, force: true }); }
+});

@@ -213,7 +213,7 @@ function walkDirs(rootDir) {
   return result;
 }
 
-function updateChangelog(rootDir, nextVersion, title, databaseUpdate, oldContent) {
+function updateChangelog(rootDir, currentVersion, nextVersion, title, databaseUpdate, oldContent, cleanStart = false) {
   const file = resolve(rootDir, CHANGELOG_FILE);
   const eol = getEol(oldContent);
   const reference = releaseReference(nextVersion);
@@ -222,7 +222,8 @@ function updateChangelog(rootDir, nextVersion, title, databaseUpdate, oldContent
   const entry = [
     `## v-${nextVersion}`, "", `### [v ${nextVersion}] ${stamp} - ${title}`, "",
     "#### Database Changes", "", `- Database update: ${databaseUpdate.hasUpdate ? "Yes" : "No"}.`, "",
-    "#### App Codebase Changes", "", `- Bumped all repository packages to ${nextVersion}.`, "",
+    "#### App Codebase Changes", "", `- Bumped all repository packages to ${nextVersion}.`,
+    ...(cleanStart ? [`- Numbering starts again; before: ${currentVersion}.`] : []), "",
   ].join(eol);
   const marker = content.search(/^## (?:v-)?\d+\.\d+\.\d+/mu);
   const insertAt = marker < 0 ? content.length : marker;
@@ -258,7 +259,7 @@ export function bumpNextVersion(rootDir = process.cwd(), title = "version update
       contents.set(file, `${JSON.stringify(pkg, null, 2)}\n`);
       void oldPackageVersion;
     }
-    const changelog = updateChangelog(repo, next, title, databaseUpdate, oldLog);
+    const changelog = updateChangelog(repo, currentVersion, next, title, databaseUpdate, oldLog, Boolean(options.startVersion));
     if (oldLogFile === rootLog) {
       const documentationDir = dirname(logFile);
       mkdirSync(documentationDir, { recursive: true });

@@ -1,9 +1,10 @@
 #!/usr/bin/env node
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { releaseReference } from "./changelog.mjs";
+import { formatChangelogCommitSubject, parseLatestVersionedChangelogEntry, releaseReference } from "./changelog.mjs";
 import { changedFilesSinceRelease, findWorkspacePackageFiles, isDatabaseUpdateFile } from "./version-bump.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -27,7 +28,7 @@ function nestedFiles(rootDir) {
   return found;
 }
 
-export function checkVersions(rootDir = ROOT) {
+export function checkVersions(rootDir = ROOT, commitArg) {
   const repo = resolve(rootDir);
   const failures = [];
   const rootPkg = readJson(join(repo, "package.json"));
@@ -84,6 +85,15 @@ export function checkVersions(rootDir = ROOT) {
     const latestEnd = latestStart ? content.indexOf("\n## ", latestStart.index + latestStart[0].length) : -1;
     const latestVersion = latestStart?.[1];
     if (!latestVersion || latestVersion !== version) failures.push(`Newest changelog entry must be v-${version}.`);
+    if (commitArg) {
+      try {
+        const expected = formatChangelogCommitSubject(parseLatestVersionedChangelogEntry(content));
+        const actual = /^[0-9a-f]{7,40}$/iu.test(commitArg)
+          ? execFileSync("git", ["show", "-s", "--format=%s", commitArg], { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim()
+          : commitArg;
+        if (actual !== expected) failures.push(`Commit subject '${actual}' must equal '${expected}'.`);
+      } catch (error) { failures.push(`Could not check release commit: ${error instanceof Error ? error.message : String(error)}`); }
+    }
     const db = latestStart ? content.slice(latestStart.index, latestEnd < 0 ? content.length : latestEnd) : "";
     if (!/^#### Database Changes\s*$/mu.test(db) || !/^- Database update: (?:Yes|No)\./mu.test(db) || !/^#### App Codebase Changes\s*$/mu.test(db)) failures.push("Newest changelog entry is missing a required release section or database line.");
     if (/^- Database update: Yes\./mu.test(db) && (!/^- Migration:\s*\S.+$/mu.test(db) || !/^- Existing data:\s*\S.+$/mu.test(db))) failures.push("Database update Yes must name the migration and explain existing-data handling.");
@@ -107,7 +117,7 @@ export function checkVersions(rootDir = ROOT) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const target = process.argv[2] ? resolve(process.argv[2]) : ROOT;
-  const result = checkVersions(target);
+  const result = checkVersions(target, process.argv[3]);
   if (result.failures.length) {
     console.error(`Version check failed for ${result.rootVersion}:`);
     for (const failure of result.failures) console.error(`- ${failure}`);
