@@ -123,14 +123,19 @@ function updateVersionState(content, version, eol) {
   }
   const afterHeader = content.indexOf("\n", start);
   const nextHeading = content.indexOf("\n## ", afterHeader < 0 ? start : afterHeader + 1);
-  const end = nextHeading < 0 ? content.length : nextHeading + 1;
+  const end = nextHeading < 0 ? content.length : nextHeading;
   const block = content.slice(start, end);
   const labels = ["Current version", "Release tag", "Changelog label", "Reference"];
   const replacement = block.split(/\r?\n/u).map((line) => {
     const index = labels.findIndex((label) => line.startsWith(`${label}:`));
     return index < 0 ? line : fields[index];
   });
-  for (const [index, field] of fields.entries()) if (!replacement.some((line) => line.startsWith(`${labels[index]}:`))) replacement.push(field);
+  for (const [index, field] of fields.entries()) {
+    if (replacement.some((line) => line.startsWith(`${labels[index]}:`))) continue;
+    const previousLabel = labels.slice(0, index).reverse().find((label) => replacement.some((line) => line.startsWith(`${label}:`)));
+    const previousIndex = previousLabel ? replacement.findIndex((line) => line.startsWith(`${previousLabel}:`)) : 0;
+    replacement.splice(previousIndex + 1, 0, field);
+  }
   return `${content.slice(0, start)}${replacement.join(eol)}${content.slice(end)}`;
 }
 
@@ -287,7 +292,7 @@ export function describeBump(rootDir = process.cwd(), title = "version update", 
     currentVersion: version, nextVersion: next, reference: releaseReference(next),
     packageFiles: files.map((file) => ({ file: relative(repo, file).replaceAll("\\", "/"), currentVersion: JSON.parse(readFileSync(file, "utf8")).version ?? "—", nextVersion: next })),
     databaseUpdate: resolveDatabaseUpdate(repo, options.databaseUpdate),
-    changelogFile: CHANGELOG_FILE, title,
+    changelogFile: CHANGELOG_FILE, title, subject: `#${releaseReference(next)} - ${title}`,
   };
 }
 
