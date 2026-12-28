@@ -7,6 +7,7 @@ Current version: 2.0.1
 Release tag: v-2.0.1
 
 Changelog label: v 2.0.1
+
 Reference: #2.0.1
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
@@ -33,6 +34,10 @@ Records UI, API, service logic, tooling, packaging, and documentation changes.
 
 - Bumped all repository packages to 2.0.1.
 - Numbering starts again; before: 1.0.1.
+- Version updates stay inside the owning repository and leave independent checkouts, worktrees and templates alone.
+- Check root and nested app, Tauri and Cargo versions; update local Cargo lock entries and inherited workspace versions together.
+- Preserve paths with spaces and renames, refuse private files, and stop safely on conflicting remote changes before any push.
+- Resolve the LogicX3S folder through its existing app ID without renaming modules or changing rights (T464).
 
 ## v-1.0.1
 

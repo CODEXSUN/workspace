@@ -17,7 +17,7 @@ function nestedFiles(rootDir) {
   const found = [];
   const walk = (dir) => {
     if (dir !== rootDir && existsSync(join(dir, ".git"))) return;
-    for (const name of ["tauri.conf.json", "cx.app.json", "Cargo.toml"]) if (existsSync(join(dir, name))) found.push(join(dir, name));
+    for (const name of ["tauri.conf.json", "cx.app.json", "Cargo.toml", "Cargo.lock"]) if (existsSync(join(dir, name))) found.push(join(dir, name));
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
@@ -102,10 +102,20 @@ export function checkVersions(rootDir = ROOT, commitArg) {
     if (migrationFiles.length && !/^- Database update: Yes\./mu.test(db)) failures.push(`Migration files changed but database line says No: ${migrationFiles.join(", ")}.`);
   } else failures.push("No CHANGELOG.md found.");
 
-  for (const file of nestedFiles(repo)) {
+  const versionFiles = nestedFiles(repo);
+  const crates = new Set(versionFiles.filter(file => file.endsWith("Cargo.toml"))
+    .map(file => tomlSectionField(readFileSync(file, "utf8"), "package", "name")?.value).filter(Boolean));
+  for (const file of versionFiles) {
     if (file.endsWith("tauri.conf.json") || file.endsWith("cx.app.json")) {
       const data = readJson(file);
       if (data.version !== undefined && String(data.version) !== version) failures.push(`${relative(repo, file)} version is ${data.version}; expected ${version}.`);
+    } else if (file.endsWith("Cargo.lock")) {
+      for (const block of readFileSync(file, "utf8").match(/\[\[package\]\][\s\S]*?(?=\r?\n\[\[package\]\]|$)/gu) ?? []) {
+        const name = /^name\s*=\s*"([^"]+)"/mu.exec(block)?.[1];
+        if (!name || !crates.has(name) || /^source\s*=/mu.test(block)) continue;
+        const actual = /^version\s*=\s*"([^"]+)"/mu.exec(block)?.[1];
+        if (actual !== version) failures.push(`${relative(repo, file)} local crate ${name} version is ${actual ?? "missing"}; expected ${version}.`);
+      }
     } else {
       const actual = cargoPackageVersion(file, repo);
       if (actual.hasPackage && actual.version !== version) failures.push(`${relative(repo, file)} version is ${actual.version ?? "missing"}; expected ${version}.`);

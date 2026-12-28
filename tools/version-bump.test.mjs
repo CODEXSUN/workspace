@@ -5,6 +5,26 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
 import { bumpNextVersion, bumpPatch, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
+import { checkVersions } from "./check-versions.mjs";
+
+test("bump aligns inherited Cargo versions and local lock entries without changing registry crates", () => {
+  const root = mkdtempSync(resolve(tmpdir(), "release-cargo-lock-"));
+  const put = (file, body) => { mkdirSync(resolve(root, file, ".."), {recursive:true}); writeFileSync(resolve(root,file),body); };
+  try {
+    put("package.json", JSON.stringify({name:"fixture",version:"2.0.1"}));
+    put("Cargo.toml", '[workspace.package]\nversion = "2.0.1"\n');
+    put("desktop/Cargo.toml", '[package]\nname = "owned-desktop"\nversion.workspace = true\n');
+    put("Cargo.lock", 'version = 4\n\n[[package]]\nname = "owned-desktop"\nversion = "2.0.1"\n\n[[package]]\nname = "owned-desktop"\nversion = "9.0.0"\nsource = "registry+https://example.invalid/index"\n');
+    put("assist/documentation/CHANGELOG.md", '# Changelog\n\n## Version State\nCurrent version: 2.0.1\nRelease tag: v-2.0.1\nChangelog label: v 2.0.1\nReference: #2.0.1\n\n## v-2.0.1\n### [v 2.0.1] 2026-12-28 6:00 am - Initial fixture\n\n#### Database Changes\n- Database update: No.\n\n#### App Codebase Changes\n- Fictional fixture.\n');
+    bumpNextVersion(root, "Aligned Rust versions", {databaseUpdate:false});
+    assert.match(readFileSync(resolve(root,"Cargo.toml"),"utf8"),/version = "2\.0\.2"/u);
+    assert.match(readFileSync(resolve(root,"Cargo.lock"),"utf8"),/name = "owned-desktop"\nversion = "2\.0\.2"/u);
+    assert.match(readFileSync(resolve(root,"Cargo.lock"),"utf8"),/version = "9\.0\.0"\nsource = "registry/u);
+    assert.deepEqual(checkVersions(root).failures,[]);
+    put("Cargo.lock",readFileSync(resolve(root,"Cargo.lock"),"utf8").replace('version = "2.0.2"','version = "2.0.1"'));
+    assert.match(checkVersions(root).failures.join("\n"), /local crate owned-desktop version is 2\.0\.1/u);
+  } finally {rmSync(root,{recursive:true,force:true});}
+});
 
 test("bumps only a complete three-part numeric version", () => {
   assert.equal(bumpPatch("1.0.55"), "1.0.56");

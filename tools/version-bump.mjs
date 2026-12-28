@@ -187,7 +187,9 @@ function updatePnpmLock(rootDir, changesByImporter) {
 }
 
 function updateNestedVersionFiles(rootDir, next) {
-  for (const dir of walkDirs(rootDir)) {
+  const dirs = walkDirs(rootDir);
+  const crates = new Set();
+  for (const dir of dirs) {
     const tauri = resolve(dir, "tauri.conf.json");
     if (existsSync(tauri)) {
       const data = JSON.parse(readFileSync(tauri, "utf8"));
@@ -201,9 +203,28 @@ function updateNestedVersionFiles(rootDir, next) {
     const cargo = resolve(dir, "Cargo.toml");
     if (existsSync(cargo)) {
       const original = readFileSync(cargo, "utf8");
-      const updated = original.replace(/(^\[package\][\s\S]*?^version\s*=\s*")[^"]+("\s*$)/mu, `$1${next}$2`);
+      let section = "";
+      const updated = original.split(/(\r?\n)/u).map(line => {
+        const header = /^\s*\[([^\]]+)\]\s*$/u.exec(line);
+        if (header) section = header[1];
+        const name = section === "package" ? /^\s*name\s*=\s*"([^"]+)"/u.exec(line)?.[1] : null;
+        if (name) crates.add(name);
+        return ["package", "workspace.package"].includes(section)
+          ? line.replace(/^(\s*version\s*=\s*")[^"]+(".*)$/u, `$1${next}$2`) : line;
+      }).join("");
       if (updated !== original) writeFileSync(cargo, updated, "utf8");
     }
+  }
+  for (const dir of dirs) {
+    const lock = resolve(dir, "Cargo.lock");
+    if (!existsSync(lock)) continue;
+    const original = readFileSync(lock, "utf8");
+    const updated = original.replace(/\[\[package\]\][\s\S]*?(?=\r?\n\[\[package\]\]|$)/gu, block => {
+      const name = /^name\s*=\s*"([^"]+)"/mu.exec(block)?.[1];
+      if (!name || !crates.has(name) || /^source\s*=/mu.test(block)) return block;
+      return block.replace(/^(version\s*=\s*")[^"]+(".*)$/mu, `$1${next}$2`);
+    });
+    if (updated !== original) writeFileSync(lock, updated, "utf8");
   }
 }
 
