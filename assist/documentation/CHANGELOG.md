@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.2
+Current version: 2.0.3
 
-Release tag: v-2.0.2
+Release tag: v-2.0.3
 
-Changelog label: v 2.0.2
+Changelog label: v 2.0.3
 
-Reference: #2.0.2
+Reference: #2.0.3
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,21 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.3
+
+### [v 2.0.3] 2026-12-28 2:07 pm - Database release audit across releases
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.3.
+- Database version checks audit each release since accepted main and pending changes, so a later release cannot hide an earlier migration change marked as No.
+- Fully documented retirement of the local API can pass only when the target has no active server, migration/module registry, or registered modules; active migration, schema, and registry changes remain detected.
+- Missing or divergent accepted release history now fails closed.
 
 ## v-2.0.2
 
