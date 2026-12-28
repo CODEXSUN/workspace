@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { formatChangelogCommitSubject, parseLatestVersionedChangelogEntry, releaseReference } from "./changelog.mjs";
-import { changedFilesSinceRelease, findWorkspacePackageFiles, isDatabaseUpdateFile } from "./version-bump.mjs";
+import { auditDatabaseReleaseHistory, findWorkspacePackageFiles } from "./version-bump.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const SKIP_DIRS = new Set([".git", "node_modules", ".pnpm", "dist", "build", "target", "templates", "worktree", "worktrees", ".worktrees"]);
@@ -98,8 +98,7 @@ export function checkVersions(rootDir = ROOT, commitArg) {
     const db = latestStart ? content.slice(latestStart.index, latestEnd < 0 ? content.length : latestEnd) : "";
     if (!/^#### Database Changes\s*$/mu.test(db) || !/^- Database update: (?:Yes|No)\./mu.test(db) || !/^#### App Codebase Changes\s*$/mu.test(db)) failures.push("Newest changelog entry is missing a required release section or database line.");
     if (/^- Database update: Yes\./mu.test(db) && (!/^- Migration:\s*\S.+$/mu.test(db) || !/^- Existing data:\s*\S.+$/mu.test(db))) failures.push("Database update Yes must name the migration and explain existing-data handling.");
-    const migrationFiles = changedFilesSinceRelease(repo).filter(isDatabaseUpdateFile);
-    if (migrationFiles.length && !/^- Database update: Yes\./mu.test(db)) failures.push(`Migration files changed but database line says No: ${migrationFiles.join(", ")}.`);
+    failures.push(...auditDatabaseReleaseHistory(repo, content).failures);
   } else failures.push("No CHANGELOG.md found.");
 
   const versionFiles = nestedFiles(repo);

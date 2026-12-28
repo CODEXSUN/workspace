@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, wri
 import { basename, dirname, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
-import { releaseReference } from "./changelog.mjs";
+import { formatChangelogCommitSubject, parseLatestVersionedChangelogEntry, releaseReference } from "./changelog.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CHANGELOG_FILE = "assist/documentation/CHANGELOG.md";
@@ -63,14 +63,11 @@ export function lastReleaseCommit(rootDir) {
 }
 
 export function changedFilesSinceRelease(rootDir) {
-  const files = new Set();
-  const base = lastReleaseCommit(rootDir);
-  if (base) {
-    try { for (const file of execGit(rootDir, ["diff", "--name-only", `${base}...HEAD`]).split(/\r?\n/u)) if (file) files.add(file); } catch { /* fixture without a common base */ }
-  }
-  try { for (const file of execGit(rootDir, ["diff", "--name-only", "HEAD"]).split(/\r?\n/u)) if (file) files.add(file); } catch { /* not git */ }
-  try { for (const file of execGit(rootDir, ["ls-files", "--others", "--exclude-standard"]).split(/\r?\n/u)) if (file) files.add(file); } catch { /* not git */ }
-  return [...files].filter(Boolean);
+  const root = resolve(rootDir);
+  const accepted = lastReleaseCommit(root);
+  const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
+  const boundary = releases.at(-1)?.commit ?? accepted;
+  return pendingChanges(root, boundary).map((change) => change.path);
 }
 
 export function isDatabaseUpdateFile(file) {
@@ -83,9 +80,197 @@ export function isDatabaseUpdateFile(file) {
     fileName.endsWith(".schema.ts") || fileName.endsWith(".migration.ts") || fileName.endsWith(".database.ts");
 }
 
-function resolveDatabaseUpdate(rootDir, requested) {
+const MODULE_MIGRATION = /^api\/src\/modules\/[^/]+\/[^/]+\.migration\.ts$/iu;
+const MODULE_REGISTRY = new Set(["api/src/modules/index.ts", "api/src/migrations.ts"]);
+
+function gitText(rootDir, args) {
+  return execFileSync("git", args, { cwd: rootDir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+}
+
+function hasGitRoot(rootDir) {
+  try { gitText(rootDir, ["rev-parse", "--is-inside-work-tree"]); return true; }
+  catch { return false; }
+}
+
+function parseNameStatus(output) {
+  const parts = output.split("\0");
+  const changes = [];
+  for (let index = 0; index < parts.length;) {
+    const status = parts[index++];
+    if (!status) continue;
+    const path = parts[index++];
+    if (path) changes.push({ status: status[0], path });
+  }
+  return changes;
+}
+
+function treeChanges(rootDir, from, to) {
+  if (!from || from === to) return [];
+  return parseNameStatus(gitText(rootDir, ["diff", "--no-renames", "--name-status", "-z", from, to, "--"]));
+}
+
+function pendingChanges(rootDir, boundary) {
+  const changes = new Map();
+  const add = (items) => { for (const change of items) changes.set(change.path, change); };
+  if (boundary) {
+    try { add(treeChanges(rootDir, boundary, "HEAD")); } catch { /* no usable committed baseline */ }
+  }
+  try { add(parseNameStatus(gitText(rootDir, ["diff", "--no-renames", "--name-status", "-z", "HEAD", "--"]))); } catch { /* not a Git worktree */ }
+  try {
+    for (const path of gitText(rootDir, ["ls-files", "--others", "--exclude-standard", "-z"]).split("\0"))
+      if (path) changes.set(path, { status: "A", path });
+  } catch { /* not a Git worktree */ }
+  return [...changes.values()];
+}
+
+function releaseCommitsSince(rootDir, base, head) {
+  const revisions = execGit(rootDir, ["rev-list", "--ancestry-path", "--reverse", "--topo-order", `${base}..${head}`]).split(/\r?\n/u).filter(Boolean);
+  const releases = [];
+  for (const commit of revisions) {
+    const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
+    if (subject.startsWith("#") && !/^#[\d.]+ - .+$/u.test(subject))
+      throw new Error(`Malformed release subject at ${commit.slice(0, 12)}: ${subject}`);
+    if (/^#[\d.]+ - .+$/u.test(subject)) releases.push({ commit, subject });
+  }
+  return releases;
+}
+
+function fileAt(rootDir, revision, path) {
+  if (revision === "WORKTREE") {
+    const fullPath = resolve(rootDir, path);
+    return existsSync(fullPath) ? readFileSync(fullPath, "utf8") : null;
+  }
+  try { return gitText(rootDir, ["show", `${revision}:${path}`]); } catch { return null; }
+}
+
+function existsAt(rootDir, revision, path) {
+  if (revision === "WORKTREE") return existsSync(resolve(rootDir, path));
+  try { gitText(rootDir, ["cat-file", "-e", `${revision}:${path}`]); return true; } catch { return false; }
+}
+
+function appStateAt(rootDir, revision) {
+  const content = fileAt(rootDir, revision, "cx.app.json");
+  if (content === null) return null;
+  try {
+    const config = JSON.parse(content);
+    if (!Array.isArray(config.entities)) return null;
+    return {
+      entities: config.entities.filter((entity) => entity?.kind === "module"),
+      server: existsAt(rootDir, revision, "api/src/server.ts"),
+      moduleRegistry: existsAt(rootDir, revision, "api/src/modules/index.ts"),
+      migrationRegistry: existsAt(rootDir, revision, "api/src/migrations.ts"),
+    };
+  } catch { return null; }
+}
+
+function changelogEntry(content) {
+  const entry = parseLatestVersionedChangelogEntry(content);
+  const heading = `## v-${entry.version}`;
+  const start = content.indexOf(heading);
+  if (start < 0 || (start > 0 && content[start - 1] !== "\n")) throw new Error(`Missing changelog section for ${entry.version}.`);
+  const next = content.indexOf("\n## ", start + heading.length);
+  const block = content.slice(start, next < 0 ? content.length : next);
+  const database = block.match(/^#### Database Changes\s*\r?\n([\s\S]*?)(?=^#### |\s*$)/mu)?.[1] ?? "";
+  const update = /^- Database update: (Yes|No)\./mu.exec(database)?.[1];
+  if (!update) throw new Error(`Release ${entry.version} has no valid Database update declaration.`);
+  return { ...entry, update: update === "Yes", block };
+}
+
+function databaseRegistryChanges(rootDir, from, to, changes) {
+  const results = changes.filter((change) => MODULE_REGISTRY.has(change.path.replaceAll("\\", "/")));
+  if (changes.some((change) => change.path.replaceAll("\\", "/") === "cx.app.json")) {
+    const before = appStateAt(rootDir, from);
+    const after = appStateAt(rootDir, to);
+    if (!before || !after || JSON.stringify(before.entities) !== JSON.stringify(after.entities))
+      results.push({ status: "M", path: "cx.app.json" });
+  }
+  return results;
+}
+
+function isDocumentedFullRuntimeRetirement(rootDir, from, to, changes, entry) {
+  const before = appStateAt(rootDir, from);
+  const after = appStateAt(rootDir, to);
+  if (!before || !after || !before.entities.length || after.entities.length) return false;
+  if (after.server || after.moduleRegistry || after.migrationRegistry) return false;
+  if (!changes.some((change) => change.status === "D" && change.path.replaceAll("\\", "/") === "api/src/server.ts")) return false;
+  if (!changes.some((change) => change.status === "D" && change.path.replaceAll("\\", "/") === "api/src/modules/index.ts")) return false;
+  if (!changes.some((change) => change.path.replaceAll("\\", "/") === "cx.app.json")) return false;
+  const migrationChanges = changes.filter((change) => isDatabaseUpdateFile(change.path));
+  if (!migrationChanges.length || migrationChanges.some((change) => change.status !== "D" || !MODULE_MIGRATION.test(change.path.replaceAll("\\", "/")))) return false;
+  return /retired local API/iu.test(entry.block) && /existing databases and historical Git refs are retained/iu.test(entry.block);
+}
+
+function databaseFilesForInterval(rootDir, from, to, changes, entry) {
+  if (!entry.update && isDocumentedFullRuntimeRetirement(rootDir, from, to, changes, entry)) return [];
+  const files = changes.filter((change) => isDatabaseUpdateFile(change.path)).map((change) => change.path);
+  files.push(...databaseRegistryChanges(rootDir, from, to, changes).map((change) => change.path));
+  return [...new Set(files)];
+}
+
+function releaseEntryAt(rootDir, commit, subject) {
+  const content = fileAt(rootDir, commit, CHANGELOG_FILE);
+  if (content === null) throw new Error(`Release ${commit.slice(0, 12)} has no ${CHANGELOG_FILE}.`);
+  const entry = changelogEntry(content);
+  if (formatChangelogCommitSubject(entry) !== subject)
+    throw new Error(`Release ${commit.slice(0, 12)} subject does not match its changelog entry.`);
+  return entry;
+}
+
+export function auditDatabaseReleaseHistory(rootDir, currentChangelog) {
+  const root = resolve(rootDir);
+  const failures = [];
+  try { gitText(root, ["rev-parse", "--is-inside-work-tree"]); } catch { return { failures, intervals: [], pending: [] }; }
+  const base = lastReleaseCommit(root);
+  if (!base) {
+    failures.push("Cannot verify database changes without an accepted release baseline on main.");
+    return { failures, intervals: [], pending: [] };
+  }
+  let releases;
+  try { releases = releaseCommitsSince(root, base, "HEAD"); }
+  catch (error) { return { failures: [`Cannot read release history: ${error instanceof Error ? error.message : String(error)}`], intervals: [], pending: [] }; }
+  const intervals = [];
+  let previous = base;
+  for (const release of releases) {
+    try {
+      execFileSync("git", ["merge-base", "--is-ancestor", previous, release.commit], { cwd: root, stdio: "ignore" });
+      const entry = releaseEntryAt(root, release.commit, release.subject);
+      const changes = treeChanges(root, previous, release.commit);
+      const files = databaseFilesForInterval(root, previous, release.commit, changes, entry);
+      intervals.push({ from: previous, to: release.commit, reference: entry.reference, files, update: entry.update });
+      if (files.length && !entry.update)
+        failures.push(`Release #${entry.reference} says Database update: No, but its interval changed database sources or registry: ${files.join(", ")}.`);
+      previous = release.commit;
+    } catch (error) {
+      failures.push(`Cannot verify release interval ending at ${release.commit.slice(0, 12)}: ${error instanceof Error ? error.message : String(error)}`);
+      break;
+    }
+  }
+  try {
+    const content = currentChangelog ?? readFileSync(resolve(root, CHANGELOG_FILE), "utf8");
+    const entry = changelogEntry(content);
+    const changes = pendingChanges(root, previous);
+    const files = databaseFilesForInterval(root, previous, "WORKTREE", changes, entry);
+    if (files.length && !entry.update)
+      failures.push(`Latest release #${entry.reference} says Database update: No, but changes since its boundary affect database sources or registry: ${files.join(", ")}.`);
+    return { failures, intervals, pending: files };
+  } catch (error) {
+    failures.push(`Cannot verify pending database changes: ${error instanceof Error ? error.message : String(error)}`);
+    return { failures, intervals, pending: [] };
+  }
+}
+
+function resolveDatabaseUpdate(rootDir, requested, changelog) {
   if (requested === true || requested === false) return { files: [], hasUpdate: requested, mode: "manual" };
-  const files = changedFilesSinceRelease(rootDir).filter(isDatabaseUpdateFile);
+  const root = resolve(rootDir);
+  const accepted = lastReleaseCommit(root);
+  if (!accepted && hasGitRoot(root)) throw new Error("Cannot determine database update without an accepted release baseline on main.");
+  const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
+  const boundary = releases.at(-1)?.commit ?? accepted;
+  const changes = pendingChanges(root, boundary);
+  let entry;
+  try { entry = changelogEntry(changelog ?? readFileSync(resolve(root, CHANGELOG_FILE), "utf8")); }
+  catch { entry = { update: false, block: "" }; }
+  const files = databaseFilesForInterval(root, boundary ?? "HEAD", "WORKTREE", changes, entry);
   return { files, hasUpdate: files.length > 0, mode: "auto" };
 }
 
@@ -274,7 +459,7 @@ export function bumpNextVersion(rootDir = process.cwd(), title = "version update
     if (!existsSync(oldLogFile)) throw new Error(`No changelog found at ${CHANGELOG_FILE} or repository root.`);
     const oldLog = readFileSync(oldLogFile, "utf8");
     const next = nextVersion(currentVersion, oldLog, repo, options.startVersion);
-    const databaseUpdate = resolveDatabaseUpdate(repo, options.databaseUpdate);
+    const databaseUpdate = resolveDatabaseUpdate(repo, options.databaseUpdate, oldLog);
     const packageVersions = new Map(manifests.filter(({ package: pkg }) => pkg.name).map(({ package: pkg }) => [pkg.name, next]));
     const internalChanges = new Map();
     const contents = new Map();
@@ -314,7 +499,7 @@ export function describeBump(rootDir = process.cwd(), title = "version update", 
   return {
     currentVersion: version, nextVersion: next, reference: releaseReference(next),
     packageFiles: files.map((file) => ({ file: relative(repo, file).replaceAll("\\", "/"), currentVersion: JSON.parse(readFileSync(file, "utf8")).version ?? "—", nextVersion: next })),
-    databaseUpdate: resolveDatabaseUpdate(repo, options.databaseUpdate),
+    databaseUpdate: resolveDatabaseUpdate(repo, options.databaseUpdate, oldLog),
     changelogFile: CHANGELOG_FILE, title, subject: `#${releaseReference(next)} - ${title}`,
   };
 }

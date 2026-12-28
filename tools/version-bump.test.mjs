@@ -4,8 +4,63 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { bumpNextVersion, bumpPatch, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
+import { auditDatabaseReleaseHistory, bumpNextVersion, bumpPatch, changedFilesSinceRelease, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
 import { checkVersions } from "./check-versions.mjs";
+
+function historyFixture() {
+  const root = mkdtempSync(resolve(tmpdir(), "release-history-"));
+  const put = (file, body) => { mkdirSync(resolve(root, file, ".."), { recursive: true }); writeFileSync(resolve(root, file), body); };
+  const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  const changelog = (version, reference, title, changes) => [
+    "# Changelog", "", "## Version State", `Current version: ${version}`, `Release tag: v-${version}`, `Changelog label: v ${version}`, `Reference: #${reference}`, "",
+    `## v-${version}`, `### [v ${version}] 2026-12-28 12:00 pm - ${title}`, "", "#### Database Changes", "", "- Database update: No.", "",
+    "#### App Codebase Changes", "", ...changes.map((line) => `- ${line}`), "",
+  ].join("\n");
+  put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.3" }));
+  put("cx.app.json", JSON.stringify({ entities: [{ kind: "module", slug: "unit" }] }));
+  put("api/src/server.ts", "import { appMigrations } from './modules/index.ts';\n");
+  put("api/src/modules/index.ts", "export const appModules = ['unit'];\n");
+  put("api/src/migrations.ts", "export { appMigrations } from './modules/index.ts';\n");
+  put("api/src/modules/unit/unit.migration.ts", "export const unitMigration = { up() {}, down() {} };\n");
+  put("assist/documentation/CHANGELOG.md", changelog("1.0.3", "3", "Accepted baseline", ["Existing release."]));
+  git("init", "-q", "-b", "main");
+  git("config", "user.name", "Release History Test");
+  git("config", "user.email", "release-history@example.invalid");
+  git("add", ".");
+  git("commit", "-qm", "#3 - Accepted baseline");
+  git("checkout", "-qb", "candidate");
+  return { root, put, git, changelog };
+}
+
+function retireRuntime(fixture, { extraDatabaseFile = false, partial = false, malformedLog = false } = {}) {
+  const { root, put, git, changelog } = fixture;
+  rmSync(resolve(root, "api/src/modules/unit/unit.migration.ts"));
+  if (!partial) {
+    rmSync(resolve(root, "api/src/modules/index.ts"));
+    rmSync(resolve(root, "api/src/migrations.ts"));
+    rmSync(resolve(root, "api/src/server.ts"));
+    put("cx.app.json", JSON.stringify({ entities: [] }));
+  }
+  if (extraDatabaseFile) put("api/src/database/migrations/101_actual-change.ts", "export const appliedSchemaChange = true;\n");
+  put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+  const log = changelog("1.0.4", "4", "Retire local API and preserve data", [
+    "Remove the retired local API from the active tree.",
+    "Existing databases and historical Git refs are retained.",
+  ]);
+  put("assist/documentation/CHANGELOG.md", malformedLog ? log.replace("- Database update: No.", "- Database change: Unknown.") : log);
+  git("add", "-A");
+  git("commit", "-qm", "#4 - Retire local API and preserve data");
+}
+
+function followupRelease(fixture, { addMigration = false } = {}) {
+  const { put, git, changelog } = fixture;
+  if (addMigration) put("api/src/database/migrations/102_new-change.ts", "export const newSchemaChange = true;\n");
+  else put("web/src/app.tsx", "export const app = 'Frappe';\n");
+  put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.6" }));
+  put("assist/documentation/CHANGELOG.md", changelog("1.0.6", "6", "Follow-up release", ["Frappe-only source update."]));
+  git("add", "-A");
+  git("commit", "-qm", "#6 - Follow-up release");
+}
 
 test("bump aligns inherited Cargo versions and local lock entries without changing registry crates", () => {
   const root = mkdtempSync(resolve(tmpdir(), "release-cargo-lock-"));
@@ -100,6 +155,91 @@ test("bump updates every package, nested app versions, lock ranges, and detects 
     assert.match(readFileSync(resolve(root, "pnpm-lock.yaml"), "utf8"), /specifier: \^1\.0\.2/u);
     assert.match(readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8"), /Reference: #2[\s\S]*Database update: Yes\./u);
   } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("release history checks every outgoing interval and recognizes only the documented complete runtime retirement", () => {
+  const fixture = historyFixture();
+  try {
+    assert.deepEqual(auditDatabaseReleaseHistory(fixture.root).failures, []); // Accepted #3 history is not re-litigated.
+    retireRuntime(fixture);
+    followupRelease(fixture);
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.intervals.map((interval) => interval.reference), ["4", "6"]);
+    assert.deepEqual(audit.intervals.map((interval) => interval.files), [[], []]);
+    assert.deepEqual(checkVersions(fixture.root).failures, []);
+    assert.deepEqual(changedFilesSinceRelease(fixture.root), []);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("a migration in an earlier outgoing release cannot be hidden by a later release subject", () => {
+  const fixture = historyFixture();
+  try {
+    retireRuntime(fixture, { extraDatabaseFile: true });
+    followupRelease(fixture);
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.ok(audit.failures.some((failure) => failure.includes("Release #4 says Database update: No")));
+    assert.ok(audit.intervals.some((interval) => interval.reference === "4" && interval.files.includes("api/src/database/migrations/101_actual-change.ts")));
+    assert.ok(checkVersions(fixture.root).failures.some((failure) => failure.includes("Release #4 says Database update: No")));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("partial runtime retirement and active registry changes remain database-affecting", () => {
+  const partial = historyFixture();
+  try {
+    retireRuntime(partial, { partial: true });
+    assert.ok(auditDatabaseReleaseHistory(partial.root).failures.some((failure) => failure.includes("Release #4 says Database update: No")));
+  } finally { rmSync(partial.root, { recursive: true, force: true }); }
+
+  const registry = historyFixture();
+  try {
+    const config = JSON.parse(readFileSync(resolve(registry.root, "cx.app.json"), "utf8"));
+    config.entities.push({ kind: "module", slug: "area" });
+    registry.put("cx.app.json", JSON.stringify(config));
+    registry.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    registry.put("assist/documentation/CHANGELOG.md", registry.changelog("1.0.4", "4", "Register another module", ["Add a module."]));
+    registry.git("add", "-A");
+    registry.git("commit", "-qm", "#4 - Register another module");
+    assert.ok(auditDatabaseReleaseHistory(registry.root).failures.some((failure) => failure.includes("cx.app.json")));
+  } finally { rmSync(registry.root, { recursive: true, force: true }); }
+});
+
+test("new migration files and dirty edits after the latest boundary are detected", () => {
+  const added = historyFixture();
+  try {
+    retireRuntime(added);
+    followupRelease(added);
+    added.put("api/src/database/migrations/103_after-release.ts", "export const lateChange = true;\n");
+    const audit = auditDatabaseReleaseHistory(added.root);
+    assert.ok(audit.failures.some((failure) => failure.includes("Latest release #6 says Database update: No")));
+    assert.ok(audit.pending.includes("api/src/database/migrations/103_after-release.ts"));
+  } finally { rmSync(added.root, { recursive: true, force: true }); }
+
+  const edited = historyFixture();
+  try {
+    edited.put("api/src/modules/unit/unit.migration.ts", "export const unitMigration = { up() { alterSchema(); }, down() {} };\n");
+    assert.ok(auditDatabaseReleaseHistory(edited.root).failures.some((failure) => failure.includes("Latest release #3 says Database update: No")));
+  } finally { rmSync(edited.root, { recursive: true, force: true }); }
+});
+
+test("missing release baselines and malformed interval changelogs fail closed", () => {
+  const missing = mkdtempSync(resolve(tmpdir(), "release-history-missing-"));
+  try {
+    mkdirSync(resolve(missing, "assist/documentation"), { recursive: true });
+    writeFileSync(resolve(missing, "package.json"), JSON.stringify({ name: "missing-history", version: "1.0.1" }));
+    const git = (...args) => execFileSync("git", args, { cwd: missing, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("config", "user.name", "Release History Test");
+    git("config", "user.email", "release-history@example.invalid");
+    git("add", "."); git("commit", "-qm", "Initial commit");
+    assert.ok(auditDatabaseReleaseHistory(missing).failures.some((failure) => failure.includes("accepted release baseline")));
+  } finally { rmSync(missing, { recursive: true, force: true }); }
+
+  const malformed = historyFixture();
+  try {
+    retireRuntime(malformed, { malformedLog: true });
+    assert.ok(auditDatabaseReleaseHistory(malformed.root).failures.some((failure) => failure.includes("valid Database update declaration")));
+  } finally { rmSync(malformed.root, { recursive: true, force: true }); }
 });
 
 test("clean start writes the previous version and can only be used once", () => {
