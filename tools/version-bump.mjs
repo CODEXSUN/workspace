@@ -54,10 +54,16 @@ function versionInfo(rootDir) {
 
 export function lastReleaseCommit(rootDir) {
   for (const ref of ["main", "origin/main", "refs/remotes/origin/main"]) {
-    try {
-      const result = execGit(rootDir, ["log", "--extended-regexp", ref, "--grep=^#[0-9.]+ - ", "--format=%H", "-n", "1"]);
-      if (result) return result;
-    } catch { /* this checkout may not have that ref */ }
+    let revisions;
+    try { revisions = execGit(rootDir, ["log", ref, "--format=%H"]).split(/\r?\n/u).filter(Boolean); }
+    catch { continue; /* this checkout may not have that ref */ }
+    for (const commit of revisions) {
+      const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
+      if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit)) continue;
+      if (!/^#[\d.]+ - .+$/u.test(subject))
+        throw new Error(`Malformed release subject at ${commit.slice(0, 12)}: ${subject}`);
+      return commit;
+    }
   }
   return null;
 }
@@ -130,11 +136,41 @@ function releaseCommitsSince(rootDir, base, head) {
   const releases = [];
   for (const commit of revisions) {
     const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
-    if (subject.startsWith("#") && !/^#[\d.]+ - .+$/u.test(subject))
+    if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit)) continue;
+    if (!/^#[\d.]+ - .+$/u.test(subject))
       throw new Error(`Malformed release subject at ${commit.slice(0, 12)}: ${subject}`);
-    if (/^#[\d.]+ - .+$/u.test(subject)) releases.push({ commit, subject });
+    releases.push({ commit, subject });
   }
   return releases;
+}
+
+function releaseMetadataChanged(rootDir, commit) {
+  const parents = execGit(rootDir, ["rev-list", "--parents", "-n", "1", commit]).split(/\s+/u);
+  const parent = parents[1] ?? null;
+  const changes = parent
+    ? treeChanges(rootDir, parent, commit)
+    : parseNameStatus(gitText(rootDir, ["diff-tree", "--root", "--no-commit-id", "--name-status", "-r", "-z", commit]));
+  for (const { path } of changes) {
+    if (path === "package.json") {
+      const beforeText = parent ? fileAt(rootDir, parent, path) : null;
+      const afterText = fileAt(rootDir, commit, path);
+      try {
+        const beforeVersion = beforeText === null ? null : JSON.parse(beforeText).version;
+        const afterVersion = afterText === null ? null : JSON.parse(afterText).version;
+        if (typeof afterVersion === "string" && afterVersion !== beforeVersion) return true;
+      } catch { /* malformed package metadata is not release evidence */ }
+    }
+    if (path === CHANGELOG_FILE || path === "CHANGELOG.md") {
+      const beforeText = parent ? fileAt(rootDir, parent, path) : null;
+      const afterText = fileAt(rootDir, commit, path);
+      try {
+        const beforeVersion = beforeText === null ? null : parseLatestVersionedChangelogEntry(beforeText).version;
+        const afterVersion = afterText === null ? null : parseLatestVersionedChangelogEntry(afterText).version;
+        if (afterVersion && afterVersion !== beforeVersion) return true;
+      } catch { /* package version changes still identify malformed releases */ }
+    }
+  }
+  return false;
 }
 
 function isAncestor(rootDir, ancestor, revision) {

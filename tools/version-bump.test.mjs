@@ -11,9 +11,10 @@ function historyFixture() {
   const root = mkdtempSync(resolve(tmpdir(), "release-history-"));
   const put = (file, body) => { mkdirSync(resolve(root, file, ".."), { recursive: true }); writeFileSync(resolve(root, file), body); };
   const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
-  const changelog = (version, reference, title, changes) => [
+  const changelog = (version, reference, title, changes, databaseUpdate = false) => [
     "# Changelog", "", "## Version State", `Current version: ${version}`, `Release tag: v-${version}`, `Changelog label: v ${version}`, `Reference: #${reference}`, "",
-    `## v-${version}`, `### [v ${version}] 2026-12-28 12:00 pm - ${title}`, "", "#### Database Changes", "", "- Database update: No.", "",
+    `## v-${version}`, `### [v ${version}] 2026-12-28 12:00 pm - ${title}`, "", "#### Database Changes", "", `- Database update: ${databaseUpdate ? "Yes" : "No"}.`,
+    ...(databaseUpdate ? ["- Migration: Add the task-created fixture migration.", "- Existing data: Existing rows remain unchanged."] : []), "",
     "#### App Codebase Changes", "", ...changes.map((line) => `- ${line}`), "",
   ].join("\n");
   put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.3" }));
@@ -52,12 +53,12 @@ function retireRuntime(fixture, { extraDatabaseFile = false, partial = false, ma
   git("commit", "-qm", "#4 - Retire local API and preserve data");
 }
 
-function followupRelease(fixture, { addMigration = false } = {}) {
+function followupRelease(fixture, { addMigration = false, databaseUpdate = false } = {}) {
   const { put, git, changelog } = fixture;
   if (addMigration) put("api/src/database/migrations/102_new-change.ts", "export const newSchemaChange = true;\n");
   else put("web/src/app.tsx", "export const app = 'Frappe';\n");
   put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.6" }));
-  put("assist/documentation/CHANGELOG.md", changelog("1.0.6", "6", "Follow-up release", ["Frappe-only source update."]));
+  put("assist/documentation/CHANGELOG.md", changelog("1.0.6", "6", "Follow-up release", ["Frappe-only source update."], databaseUpdate));
   git("add", "-A");
   git("commit", "-qm", "#6 - Follow-up release");
 }
@@ -169,6 +170,36 @@ test("release history checks every outgoing interval and recognizes only the doc
     assert.deepEqual(audit.intervals.map((interval) => interval.files), [[], []]);
     assert.deepEqual(checkVersions(fixture.root).failures, []);
     assert.deepEqual(changedFilesSinceRelease(fixture.root), []);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("ordinary hash-prefixed task subjects stay inside the next release interval", () => {
+  const fixture = historyFixture();
+  try {
+    const taskMigration = "api/src/database/migrations/101_task-created.ts";
+    fixture.put(taskMigration, "export const taskMigration = true;\n");
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#299 calculate machine hours from run times");
+    followupRelease(fixture, { databaseUpdate: true });
+
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.intervals.map((interval) => interval.reference), ["6"]);
+    assert.deepEqual(audit.intervals[0].files, [taskMigration]);
+    assert.equal(audit.intervals[0].update, true);
+    assert.deepEqual(checkVersions(fixture.root).failures, []);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("a malformed hash-prefixed release with version metadata still fails closed", () => {
+  const fixture = historyFixture();
+  try {
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Malformed release title", ["Release metadata changed."]));
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#4 Malformed release title");
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.ok(audit.failures.some((failure) => failure.includes("Malformed release subject") && failure.includes("#4 Malformed release title")));
   } finally { rmSync(fixture.root, { recursive: true, force: true }); }
 });
 
