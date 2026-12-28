@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.1
+Current version: 2.0.2
 
-Release tag: v-2.0.1
+Release tag: v-2.0.2
 
-Changelog label: v 2.0.1
+Changelog label: v 2.0.2
 
-Reference: #2.0.1
+Reference: #2.0.2
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,20 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.2
+
+### [v 2.0.2] 2026-12-28 11:25 am - Hide unsupported password reset links in generated apps
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.2.
+- Generated apps omit an unsupported password-reset URL, so shared LoginPage hides the dead Forgot password link (T505).
+- Keep existing sign-in behavior and shared opt-in recovery settings; no reset function, account change or database update is added.
 
 ## v-2.0.1
 

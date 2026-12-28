@@ -23,7 +23,6 @@ const login = {
   brandName: brand.name,
   logoSrc: brand.logoSrc,
   logoDarkSrc: brand.logoDarkSrc,
-  forgotHref: "/forgot-password",
 };
 
 /** Routes: public site (/, /about, /contact), /login, and the desks (/app, /admin, /sa) behind sign-in. */
