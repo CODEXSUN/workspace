@@ -1,13 +1,47 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { fetchAndRebase, isProtectedPath } from "./github-helper.mjs";
+import { fetchAndRebase, isProtectedPath, parsePorcelainStatus } from "./github-helper.mjs";
+import { fileURLToPath } from "node:url";
+
+const helperPath = fileURLToPath(new URL("./github-helper.mjs", import.meta.url));
 
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 const configure = (repo) => { git(repo, "config", "user.name", "Release Test"); git(repo, "config", "user.email", "release-test@example.invalid"); };
+
+async function cliFixture(withRemote = false) {
+  const parent = await mkdtemp(join(tmpdir(), "github-helper-cli-"));
+  const repo = join(parent, "repo");
+  await mkdir(repo);
+  git(repo, "init", "-q", "-b", "main");
+  configure(repo);
+  await writeFile(join(repo, "package.json"), JSON.stringify({ name: "fixture", version: "1.0.1" }, null, 2) + "\n");
+  await writeFile(join(repo, "a.txt"), "before\n");
+  await mkdir(join(repo, "assist", "documentation"), { recursive: true });
+  await writeFile(join(repo, "assist", "documentation", "CHANGELOG.md"), [
+    "# Changelog", "", "## Version State", "Current version: 1.0.1", "Release tag: v-1.0.1", "Changelog label: v 1.0.1", "Reference: #1", "",
+    "## v-1.0.1", "### [v 1.0.1] 2026-12-27 9:05 pm - Fixture release", "", "#### Database Changes", "", "- Database update: No.", "",
+    "#### App Codebase Changes", "", "- Initial fixture release.", "",
+  ].join("\n"));
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "#1 - Fixture release");
+  let remote;
+  if (withRemote) {
+    remote = join(parent, "remote.git");
+    git(parent, "init", "--bare", "-q", remote);
+    git(repo, "remote", "add", "origin", remote);
+    git(repo, "push", "-q", "-u", "origin", "main");
+    git(remote, "symbolic-ref", "HEAD", "refs/heads/main");
+  }
+  return { parent, repo, remote };
+}
+
+function runCli(repo, ...args) {
+  return spawnSync(process.execPath, [helperPath, repo, "--yes", ...args], { encoding: "utf8", timeout: 15000 });
+}
 
 async function remoteFixture() {
   const parent = await mkdtemp(join(tmpdir(), "github-helper-"));
@@ -31,6 +65,87 @@ async function remoteFixture() {
 test("protected paths are refused while regular source files remain allowed", () => {
   for (const file of [".env", "apps/app/.env.local", "client.key", "id_rsa", "db/dump.sql", "copy.bak", "backup/client.json", ".private-backup/file", "assets/client.pdf"]) assert.equal(isProtectedPath(file), true, file);
   for (const file of ["src/app.ts", "assist/documentation/CHANGELOG.md", "assets.ts"]) assert.equal(isProtectedPath(file), false, file);
+});
+
+test("NUL porcelain parsing keeps spaces and both sides of renames", () => {
+  assert.deepEqual(parsePorcelainStatus(" M a.txt\0R  new name.txt\0old name.txt\0?? fresh file.txt\0"), [
+    { status: " M", path: "a.txt", paths: ["a.txt"], untracked: false },
+    { status: "R ", path: "new name.txt", paths: ["new name.txt", "old name.txt"], untracked: false },
+    { status: "??", path: "fresh file.txt", paths: ["fresh file.txt"], untracked: true },
+  ]);
+});
+
+test("github:now commits an ordinary first modified file in a no-remote repository", async () => {
+  const fixture = await cliFixture();
+  try {
+    await writeFile(join(fixture.repo, "a.txt"), "after\n");
+    const result = runCli(fixture.repo);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(git(fixture.repo, "log", "-1", "--format=%s"), "#1 - Fixture release");
+    assert.match(git(fixture.repo, "show", "--format=", "--name-only", "HEAD"), /a\.txt/u);
+  } finally { await rm(fixture.parent, { recursive: true, force: true }); }
+});
+
+test("github:now stages a rename with spaces and explicitly named new files", async () => {
+  const fixture = await cliFixture();
+  try {
+    git(fixture.repo, "mv", "a.txt", "renamed file.txt");
+    const rename = runCli(fixture.repo);
+    assert.equal(rename.status, 0, rename.stdout + rename.stderr);
+    assert.match(git(fixture.repo, "show", "--format=", "--name-status", "HEAD"), /R\d*\s+a\.txt\s+renamed file\.txt/u);
+    await writeFile(join(fixture.repo, "new file.txt"), "new\n");
+    const missingAdd = runCli(fixture.repo);
+    assert.notEqual(missingAdd.status, 0);
+    assert.match(missingAdd.stderr, /Name new files with --add/u);
+    const added = runCli(fixture.repo, "--add", "new file.txt");
+    assert.equal(added.status, 0, added.stdout + added.stderr);
+    assert.match(git(fixture.repo, "show", "--format=", "--name-only", "HEAD"), /new file\.txt/u);
+  } finally { await rm(fixture.parent, { recursive: true, force: true }); }
+});
+
+test("github:now refuses private untracked files", async () => {
+  const fixture = await cliFixture();
+  try {
+    await writeFile(join(fixture.repo, ".env"), "PRIVATE=value\n");
+    const result = runCli(fixture.repo, "--add", ".env");
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Refusing protected paths: \.env/u);
+    assert.equal(git(fixture.repo, "log", "-1", "--format=%s"), "#1 - Fixture release");
+  } finally { await rm(fixture.parent, { recursive: true, force: true }); }
+});
+
+test("github:now rebases and pushes through a throwaway bare remote", async () => {
+  const fixture = await cliFixture(true);
+  const writer = join(fixture.parent, "writer");
+  try {
+    git(fixture.parent, "clone", "-q", fixture.remote, writer);
+    configure(writer);
+    await writeFile(join(writer, "remote.txt"), "remote update\n");
+    git(writer, "add", "."); git(writer, "commit", "-qm", "remote update"); git(writer, "push", "-q");
+    await writeFile(join(fixture.repo, "a.txt"), "local reviewed update\n");
+    const result = runCli(fixture.repo);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match((await readFile(join(fixture.repo, "remote.txt"), "utf8")), /remote update/u);
+    assert.equal(git(fixture.repo, "rev-list", "--left-right", "--count", "HEAD...origin/main").split(/\s+/u)[0], "0");
+    assert.match(git(fixture.remote, "log", "-1", "--format=%s", "refs/heads/main"), /^#1 - Fixture release$/u);
+  } finally { await rm(fixture.parent, { recursive: true, force: true }); }
+});
+
+test("github:now stops without pushing when a bare-remote pull conflicts with reviewed work", async () => {
+  const fixture = await cliFixture(true);
+  const writer = join(fixture.parent, "writer");
+  try {
+    git(fixture.parent, "clone", "-q", fixture.remote, writer);
+    configure(writer);
+    await writeFile(join(writer, "a.txt"), "remote edit\n");
+    git(writer, "add", "."); git(writer, "commit", "-qm", "remote edit"); git(writer, "push", "-q");
+    const remoteHead = git(fixture.remote, "rev-parse", "refs/heads/main");
+    await writeFile(join(fixture.repo, "a.txt"), "local edit\n");
+    const result = runCli(fixture.repo);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Unmerged paths after pull/u);
+    assert.equal(git(fixture.remote, "rev-parse", "refs/heads/main"), remoteHead);
+  } finally { await rm(fixture.parent, { recursive: true, force: true }); }
 });
 
 test("repositories without an upstream skip the pull step", async () => {

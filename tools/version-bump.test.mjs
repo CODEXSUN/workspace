@@ -28,6 +28,11 @@ test("workspace package list covers the root and matching packages", () => {
       mkdirSync(resolve(root, dir), { recursive: true });
       writeFileSync(resolve(root, dir, "package.json"), JSON.stringify(pkg));
     }
+    mkdirSync(resolve(root, "independent"), { recursive: true });
+    writeFileSync(resolve(root, "independent", ".git"), "gitdir: external-checkout\n");
+    writeFileSync(resolve(root, "independent", "package.json"), JSON.stringify({ name: "external", version: "8.8.8" }));
+    mkdirSync(resolve(root, "worktree", "other"), { recursive: true });
+    writeFileSync(resolve(root, "worktree", "other", "package.json"), JSON.stringify({ name: "other-worktree", version: "7.7.7" }));
     mkdirSync(resolve(root, "assist/documentation"), { recursive: true });
     writeFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "# Changelog\n\n## v-1.0.0\n\n### [v 1.0.0] 2026-12-27 9:05 pm - First\n");
     const files = findWorkspacePackageFiles(root).map((file) =>

@@ -14,7 +14,7 @@ const present = async (file) => access(file, fsConstants.F_OK).then(() => true, 
 const git = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trimEnd();
 const versionMatch = (value) => /^(\d+)\.(\d+)\.(\d+)$/u.exec(String(value));
 
-export function nextVersion(version, level) {
+function nextVersion(version, level) {
   const match = versionMatch(version);
   if (!match) throw new Error(`Unsupported version format: ${version}`);
   const major = Number(match[1]);
@@ -25,7 +25,7 @@ export function nextVersion(version, level) {
   throw new Error("--level must be fix or feature.");
 }
 
-export function nextReleaseNumber(repoName, currentReference) {
+function nextReleaseNumber(repoName, currentReference) {
   const last = Number.isSafeInteger(currentReference) && currentReference > 0
     ? currentReference
     : (BASE_RELEASES.get(repoName.toLowerCase()) ?? 0);
@@ -153,7 +153,7 @@ function buildEntry({ version, title, database, migration, existingData, appNote
   ].join(eol);
 }
 
-export async function prepareRelease(repoPath, options) {
+async function prepareRelease(repoPath, options) {
   const repo = resolve(repoPath);
   const lockPath = join(repo, ".release-prepare.lock");
   try {
@@ -250,7 +250,7 @@ function priorReleaseNumber(repo, currentReference, currentSubject, commitArg) {
   return BASE_RELEASES.get(basename(repo).toLowerCase()) ?? 0;
 }
 
-export async function checkRelease(repoPath, commitArg) {
+async function checkRelease(repoPath, commitArg) {
   const repo = resolve(repoPath);
   const { documentation } = logLocation(repo);
   if (!(await present(documentation))) throw new Error(`Release log must be at ${LOG_PATH.replaceAll("\\", "/")}; run release:prepare to move a root CHANGELOG.md.`);

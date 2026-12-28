@@ -9,7 +9,7 @@ import { releaseReference } from "./changelog.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CHANGELOG_FILE = "assist/documentation/CHANGELOG.md";
-const SKIP_DIRS = new Set([".git", "node_modules", ".pnpm", "dist", "build", "target", "templates"]);
+const SKIP_DIRS = new Set([".git", "node_modules", ".pnpm", "dist", "build", "target", "templates", "worktree", "worktrees", ".worktrees"]);
 const execGit = (repo, args) => execFileSync("git", args, { cwd: repo, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 
 export function bumpPatch(version) {
@@ -27,6 +27,7 @@ export function bumpPatch(version) {
 function allPackageFiles(rootDir) {
   const found = [];
   const walk = (dir) => {
+    if (dir !== rootDir && existsSync(resolve(dir, ".git"))) return;
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     if (entries.some((entry) => entry.isFile() && entry.name === "package.json")) found.push(resolve(dir, "package.json"));
@@ -209,6 +210,7 @@ function updateNestedVersionFiles(rootDir, next) {
 function walkDirs(rootDir) {
   const result = [];
   const walk = (dir) => {
+    if (dir !== rootDir && existsSync(resolve(dir, ".git"))) return;
     result.push(dir);
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }

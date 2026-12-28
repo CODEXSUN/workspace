@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { execFileSync, execSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { platform } from "node:os";
 import { resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,18 +14,6 @@ const ROOT = resolve(ARGS[0] && !ARGS[0].startsWith("--") ? ARGS[0] : process.cw
 const ADD_PATHS = new Set(ARGS.flatMap((arg, index) => arg === "--add" && ARGS[index + 1] ? ARGS[index + 1].split(",") : []));
 const YES = ARGS.includes("--yes");
 
-function run(cmd, opts = {}) {
-  const stdio = opts.silent ? "pipe" : "inherit";
-  const result = execSync(cmd, {
-    cwd: ROOT,
-    encoding: "utf8",
-    stdio,
-    ...opts,
-  });
-
-  return result ? result.trim() : "";
-}
-
 function runGit(args, opts = {}) {
   const stdio = opts.silent ? "pipe" : "inherit";
   const result = execFileSync("git", args, {
@@ -36,6 +24,40 @@ function runGit(args, opts = {}) {
   });
 
   return result ? result.trim() : "";
+}
+
+export function parsePorcelainStatus(raw) {
+  const fields = raw.split("\0");
+  const entries = [];
+  for (let index = 0; index < fields.length; index += 1) {
+    const field = fields[index];
+    if (!field) continue;
+    const status = field.slice(0, 2);
+    if (field[2] !== " ") continue;
+    const file = field.slice(3);
+    const paths = [file];
+    if (status.includes("R") || status.includes("C")) {
+      const original = fields[++index];
+      if (original) paths.push(original);
+    }
+    entries.push({ status, path: file, paths, untracked: status === "??" });
+  }
+  return entries;
+}
+
+function readGitStatus() {
+  return parsePorcelainStatus(execFileSync("git", ["status", "--porcelain=v1", "-z", "--untracked-files=all"], { cwd: ROOT, encoding: "utf8" }));
+}
+
+function validateAndSelect(entries) {
+  const conflicted = entries.filter((entry) => entry.status.includes("U") || entry.status === "AA" || entry.status === "DD").map((entry) => entry.path);
+  if (conflicted.length) throw new Error(`Unmerged paths after pull; resolve them before committing: ${conflicted.join(", ")}`);
+  const refused = [...new Set(entries.flatMap((entry) => entry.paths))].filter(isProtectedPath);
+  if (refused.length) throw new Error(`Refusing protected paths: ${refused.join(", ")}`);
+  const untracked = entries.filter((entry) => entry.untracked).map((entry) => entry.path);
+  const unconfirmed = untracked.filter((file) => !ADD_PATHS.has(file));
+  if (unconfirmed.length) throw new Error(`Name new files with --add: ${unconfirmed.join(", ")}`);
+  return [...new Set(entries.map((entry) => entry.path))];
 }
 
 function runGitQuiet(args) {
@@ -155,8 +177,8 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
   let changelogEntry = readLatestVersionedChangelogEntry(ROOT);
   let defaultMessage = formatChangelogCommitSubject(changelogEntry);
-  const status = run("git status --porcelain", { silent: true });
-  const files = status ? status.split("\n").filter(Boolean) : [];
+  const entries = readGitStatus();
+  const files = entries.flatMap((entry) => entry.paths.map((file) => `${entry.status} ${file}`));
 
   console.log(`\n  Changelog version: ${changelogEntry.version}`);
   console.log(`  Commit subject:    ${defaultMessage}`);
@@ -214,20 +236,15 @@ async function main() {
     return subject;
   });
 
-  const selected = files.map((line) => line.slice(3).replace(/^["]|["]$/gu, "")).filter(Boolean);
-  const refused = selected.filter(isProtectedPath);
-  if (refused.length) throw new Error(`Refusing protected paths: ${refused.join(", ")}`);
-  const untracked = files.filter((line) => line.startsWith("?? ")).map((line) => line.slice(3));
-  const unconfirmed = untracked.filter((file) => !ADD_PATHS.has(file));
-  if (unconfirmed.length) throw new Error(`Name new files with --add: ${unconfirmed.join(", ")}`);
   const hasRemote = runGitQuiet(["remote"]).length > 0;
   if (hasRemote) await checkAndPull();
+  const selected = validateAndSelect(readGitStatus());
   const versionCheck = checkVersions(ROOT);
   if (versionCheck.failures.length) throw new Error(`Release check failed after fetch/rebase:\n${versionCheck.failures.join("\n")}`);
   const currentSubject = formatChangelogCommitSubject(readLatestVersionedChangelogEntry(ROOT));
   if (message !== currentSubject) throw new Error(`Release entry changed during pull; review the current subject: ${currentSubject}`);
   if (selected.length) {
-    console.log(`  > git add -- ${selected.join(" ")}`);
+    console.log(`  > git add -- ${selected.map((file) => JSON.stringify(file)).join(" ")}`);
     runGit(["add", "--", ...selected]);
   }
 

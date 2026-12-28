@@ -8,6 +8,7 @@ import { formatChangelogCommitSubject, parseLatestVersionedChangelogEntry, relea
 import { changedFilesSinceRelease, findWorkspacePackageFiles, isDatabaseUpdateFile } from "./version-bump.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
+const SKIP_DIRS = new Set([".git", "node_modules", ".pnpm", "dist", "build", "target", "templates", "worktree", "worktrees", ".worktrees"]);
 
 function readJson(file) { return JSON.parse(readFileSync(file, "utf8")); }
 function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"); }
@@ -15,13 +16,13 @@ function escapeRegex(value) { return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&
 function nestedFiles(rootDir) {
   const found = [];
   const walk = (dir) => {
+    if (dir !== rootDir && existsSync(join(dir, ".git"))) return;
+    for (const name of ["tauri.conf.json", "cx.app.json", "Cargo.toml"]) if (existsSync(join(dir, name))) found.push(join(dir, name));
     let entries;
     try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
     for (const entry of entries) {
-      if (!entry.isDirectory() || [".git", "node_modules", ".pnpm", "dist", "build", "target", "templates"].includes(entry.name) || entry.name.startsWith(".temp")) continue;
-      const child = join(dir, entry.name);
-      for (const name of ["tauri.conf.json", "cx.app.json", "Cargo.toml"]) if (existsSync(join(child, name))) found.push(join(child, name));
-      walk(child);
+      if (!entry.isDirectory() || SKIP_DIRS.has(entry.name) || entry.name.startsWith(".temp")) continue;
+      walk(join(dir, entry.name));
     }
   };
   walk(rootDir);
@@ -106,13 +107,47 @@ export function checkVersions(rootDir = ROOT, commitArg) {
       const data = readJson(file);
       if (data.version !== undefined && String(data.version) !== version) failures.push(`${relative(repo, file)} version is ${data.version}; expected ${version}.`);
     } else {
-      const text = readFileSync(file, "utf8");
-      const section = /^\[package\]([\s\S]*?)(?=^\[|$)/mu.exec(text)?.[1] ?? "";
-      const actual = /^version\s*=\s*"([^"]+)"/mu.exec(section)?.[1];
-      if (actual && actual !== version) failures.push(`${relative(repo, file)} version is ${actual}; expected ${version}.`);
+      const actual = cargoPackageVersion(file, repo);
+      if (actual.hasPackage && actual.version !== version) failures.push(`${relative(repo, file)} version is ${actual.version ?? "missing"}; expected ${version}.`);
     }
   }
   return { failures, rootVersion: version };
+}
+
+function tomlSectionField(content, sectionName, fieldName) {
+  let inSection = false;
+  for (const line of content.split(/\r?\n/u)) {
+    const header = /^\s*\[([^\]]+)\]\s*$/u.exec(line);
+    if (header) {
+      inSection = header[1] === sectionName;
+      continue;
+    }
+    if (!inSection) continue;
+    const field = new RegExp(`^\\s*${escapeRegex(fieldName)}\\s*=\\s*(?:"([^"]+)"|(true|false))\\s*(?:#.*)?$`, "u").exec(line);
+    if (field) return { value: field[1], boolean: field[2] };
+  }
+  return null;
+}
+
+function cargoPackageVersion(file, repo) {
+  const packageText = readFileSync(file, "utf8");
+  const packageSectionPresent = /^\s*\[package\]\s*$/mu.test(packageText);
+  if (!packageSectionPresent) return { hasPackage: false, version: null };
+  const explicit = tomlSectionField(packageText, "package", "version") ?? tomlSectionField(packageText, "package", "version.workspace");
+  if (explicit?.value) return { hasPackage: true, version: explicit.value };
+  if (explicit?.boolean === "true") {
+    let dir = dirname(file);
+    while (dir.startsWith(repo)) {
+      const workspaceManifest = join(dir, "Cargo.toml");
+      if (existsSync(workspaceManifest)) {
+        const inherited = tomlSectionField(readFileSync(workspaceManifest, "utf8"), "workspace.package", "version");
+        if (inherited?.value) return { hasPackage: true, version: inherited.value };
+      }
+      if (dir === repo) break;
+      dir = dirname(dir);
+    }
+  }
+  return { hasPackage: true, version: null };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
