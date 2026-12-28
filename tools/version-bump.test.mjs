@@ -242,6 +242,20 @@ test("missing release baselines and malformed interval changelogs fail closed", 
   } finally { rmSync(malformed.root, { recursive: true, force: true }); }
 });
 
+test("an accepted main release that is not an ancestor fails closed", () => {
+  const fixture = historyFixture();
+  try {
+    fixture.git("checkout", "main");
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Accepted main release", ["Existing release."]));
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#4 - Accepted main release");
+    fixture.git("checkout", "candidate");
+    assert.ok(auditDatabaseReleaseHistory(fixture.root).failures.some((failure) => failure.includes("not an ancestor of HEAD")));
+    assert.throws(() => describeBump(fixture.root), /not an ancestor of HEAD/u);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
 test("clean start writes the previous version and can only be used once", () => {
   const parent = mkdtempSync(resolve(tmpdir(), "release-start-"));
   const root = resolve(parent, "coditz");

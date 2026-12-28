@@ -65,6 +65,8 @@ export function lastReleaseCommit(rootDir) {
 export function changedFilesSinceRelease(rootDir) {
   const root = resolve(rootDir);
   const accepted = lastReleaseCommit(root);
+  if (accepted && !isAncestor(root, accepted, "HEAD"))
+    throw new Error("Accepted main release baseline is not an ancestor of HEAD; refusing to audit a divergent history.");
   const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
   const boundary = releases.at(-1)?.commit ?? accepted;
   return pendingChanges(root, boundary).map((change) => change.path);
@@ -133,6 +135,13 @@ function releaseCommitsSince(rootDir, base, head) {
     if (/^#[\d.]+ - .+$/u.test(subject)) releases.push({ commit, subject });
   }
   return releases;
+}
+
+function isAncestor(rootDir, ancestor, revision) {
+  try {
+    execFileSync("git", ["merge-base", "--is-ancestor", ancestor, revision], { cwd: rootDir, stdio: "ignore" });
+    return true;
+  } catch { return false; }
 }
 
 function fileAt(rootDir, revision, path) {
@@ -225,6 +234,10 @@ export function auditDatabaseReleaseHistory(rootDir, currentChangelog) {
     failures.push("Cannot verify database changes without an accepted release baseline on main.");
     return { failures, intervals: [], pending: [] };
   }
+  if (!isAncestor(root, base, "HEAD")) {
+    failures.push("Cannot verify database changes because the accepted main release baseline is not an ancestor of HEAD.");
+    return { failures, intervals: [], pending: [] };
+  }
   let releases;
   try { releases = releaseCommitsSince(root, base, "HEAD"); }
   catch (error) { return { failures: [`Cannot read release history: ${error instanceof Error ? error.message : String(error)}`], intervals: [], pending: [] }; }
@@ -264,6 +277,8 @@ function resolveDatabaseUpdate(rootDir, requested, changelog) {
   const root = resolve(rootDir);
   const accepted = lastReleaseCommit(root);
   if (!accepted && hasGitRoot(root)) throw new Error("Cannot determine database update without an accepted release baseline on main.");
+  if (accepted && !isAncestor(root, accepted, "HEAD"))
+    throw new Error("Accepted main release baseline is not an ancestor of HEAD; refusing to estimate database changes.");
   const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
   const boundary = releases.at(-1)?.commit ?? accepted;
   const changes = pendingChanges(root, boundary);
