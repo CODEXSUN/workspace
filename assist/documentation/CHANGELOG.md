@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.3
+Current version: 2.0.4
 
-Release tag: v-2.0.3
+Release tag: v-2.0.4
 
-Changelog label: v 2.0.3
+Changelog label: v 2.0.4
 
-Reference: #2.0.3
+Reference: #2.0.4
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,20 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.4
+
+### [v 2.0.4] 2026-12-28 4:22 pm - Release checker task and registry evidence
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.4.
+- Release history distinguishes hash-prefixed task commits from release candidates using package-version and changelog evidence. Database changes in task commits remain part of the next release interval.
+- Valid `cx.app.json` files without an `entities` field use an empty module registry for database-change checks; malformed configs and explicit invalid registries still fail closed.
 
 ## v-2.0.3
 
