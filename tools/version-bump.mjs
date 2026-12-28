@@ -59,7 +59,7 @@ export function lastReleaseCommit(rootDir) {
     catch { continue; /* this checkout may not have that ref */ }
     for (const commit of revisions) {
       const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
-      if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit)) continue;
+      if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit, subject)) continue;
       if (!/^#[\d.]+ - .+$/u.test(subject))
         throw new Error(`Malformed release subject at ${commit.slice(0, 12)}: ${subject}`);
       return commit;
@@ -136,7 +136,7 @@ function releaseCommitsSince(rootDir, base, head) {
   const releases = [];
   for (const commit of revisions) {
     const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
-    if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit)) continue;
+    if (!subject.startsWith("#") || !releaseMetadataChanged(rootDir, commit, subject)) continue;
     if (!/^#[\d.]+ - .+$/u.test(subject))
       throw new Error(`Malformed release subject at ${commit.slice(0, 12)}: ${subject}`);
     releases.push({ commit, subject });
@@ -144,7 +144,7 @@ function releaseCommitsSince(rootDir, base, head) {
   return releases;
 }
 
-function releaseMetadataChanged(rootDir, commit) {
+function releaseMetadataChanged(rootDir, commit, subject) {
   const parents = execGit(rootDir, ["rev-list", "--parents", "-n", "1", commit]).split(/\s+/u);
   const parent = parents[1] ?? null;
   const changes = parent
@@ -164,6 +164,7 @@ function releaseMetadataChanged(rootDir, commit) {
       const beforeText = parent ? fileAt(rootDir, parent, path) : null;
       const afterText = fileAt(rootDir, commit, path);
       try {
+        if (afterText !== null && afterText !== beforeText && formatChangelogCommitSubject(parseLatestVersionedChangelogEntry(afterText)) === subject) return true;
         const beforeVersion = beforeText === null ? null : parseLatestVersionedChangelogEntry(beforeText).version;
         const afterVersion = afterText === null ? null : parseLatestVersionedChangelogEntry(afterText).version;
         if (afterVersion && afterVersion !== beforeVersion) return true;
@@ -198,9 +199,10 @@ function appStateAt(rootDir, revision) {
   if (content === null) return null;
   try {
     const config = JSON.parse(content);
-    if (!Array.isArray(config.entities)) return null;
+    if (!config || typeof config !== "object" || Array.isArray(config)) return null;
+    if (Object.hasOwn(config, "entities") && !Array.isArray(config.entities)) return null;
     return {
-      entities: config.entities.filter((entity) => entity?.kind === "module"),
+      entities: (config.entities ?? []).filter((entity) => entity?.kind === "module"),
       server: existsAt(rootDir, revision, "api/src/server.ts"),
       moduleRegistry: existsAt(rootDir, revision, "api/src/modules/index.ts"),
       migrationRegistry: existsAt(rootDir, revision, "api/src/migrations.ts"),

@@ -7,7 +7,7 @@ import test from "node:test";
 import { auditDatabaseReleaseHistory, bumpNextVersion, bumpPatch, changedFilesSinceRelease, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
 import { checkVersions } from "./check-versions.mjs";
 
-function historyFixture() {
+function historyFixture({ withModuleRegistry = true } = {}) {
   const root = mkdtempSync(resolve(tmpdir(), "release-history-"));
   const put = (file, body) => { mkdirSync(resolve(root, file, ".."), { recursive: true }); writeFileSync(resolve(root, file), body); };
   const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
@@ -18,7 +18,9 @@ function historyFixture() {
     "#### App Codebase Changes", "", ...changes.map((line) => `- ${line}`), "",
   ].join("\n");
   put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.3" }));
-  put("cx.app.json", JSON.stringify({ entities: [{ kind: "module", slug: "unit" }] }));
+  put("cx.app.json", JSON.stringify(withModuleRegistry
+    ? { entities: [{ kind: "module", slug: "unit" }] }
+    : { id: "gallery", name: "gallery", version: "1.0.3" }));
   put("api/src/server.ts", "import { appMigrations } from './modules/index.ts';\n");
   put("api/src/modules/index.ts", "export const appModules = ['unit'];\n");
   put("api/src/migrations.ts", "export { appMigrations } from './modules/index.ts';\n");
@@ -191,6 +193,18 @@ test("ordinary hash-prefixed task subjects stay inside the next release interval
   } finally { rmSync(fixture.root, { recursive: true, force: true }); }
 });
 
+test("a canonical changelog correction remains a release boundary without a version bump", () => {
+  const fixture = historyFixture();
+  try {
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.3", "3", "Accepted baseline", ["Correct the accepted release details."]));
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#3 - Accepted baseline");
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.intervals.map((interval) => interval.reference), ["3"]);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
 test("a malformed hash-prefixed release with version metadata still fails closed", () => {
   const fixture = historyFixture();
   try {
@@ -233,6 +247,45 @@ test("partial runtime retirement and active registry changes remain database-aff
     registry.git("commit", "-qm", "#4 - Register another module");
     assert.ok(auditDatabaseReleaseHistory(registry.root).failures.some((failure) => failure.includes("cx.app.json")));
   } finally { rmSync(registry.root, { recursive: true, force: true }); }
+});
+
+test("version-only cx.app.json changes without an entities field are not database changes", () => {
+  const fixture = historyFixture({ withModuleRegistry: false });
+  try {
+    fixture.put("cx.app.json", JSON.stringify({ id: "gallery", name: "gallery", version: "1.0.4" }));
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Version-only gallery release", ["Update gallery version."]));
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#4 - Version-only gallery release");
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.deepEqual(audit.intervals.map((interval) => interval.files), [[]]);
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("invalid or unreadable cx.app.json registries remain database-affecting", () => {
+  const invalidConfigs = ["{ malformed", "null", "[]", "\"gallery\"", JSON.stringify({ entities: null }), JSON.stringify({ entities: "modules" })];
+  for (const invalidConfig of invalidConfigs) {
+    const fixture = historyFixture({ withModuleRegistry: false });
+    try {
+      fixture.put("cx.app.json", invalidConfig);
+      fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+      fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Invalid gallery registry", ["Change invalid registry fixture."]));
+      fixture.git("add", "-A");
+      fixture.git("commit", "-qm", "#4 - Invalid gallery registry");
+      assert.ok(auditDatabaseReleaseHistory(fixture.root).failures.some((failure) => failure.includes("cx.app.json")), invalidConfig);
+    } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+  }
+
+  const unreadable = historyFixture({ withModuleRegistry: false });
+  try {
+    rmSync(resolve(unreadable.root, "cx.app.json"));
+    unreadable.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    unreadable.put("assist/documentation/CHANGELOG.md", unreadable.changelog("1.0.4", "4", "Missing gallery registry", ["Remove the registry fixture."]));
+    unreadable.git("add", "-A");
+    unreadable.git("commit", "-qm", "#4 - Missing gallery registry");
+    assert.ok(auditDatabaseReleaseHistory(unreadable.root).failures.some((failure) => failure.includes("cx.app.json")));
+  } finally { rmSync(unreadable.root, { recursive: true, force: true }); }
 });
 
 test("new migration files and dirty edits after the latest boundary are detected", () => {
