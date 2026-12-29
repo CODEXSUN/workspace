@@ -2,7 +2,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, isAbsolute, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseTaskChange, taskChangePaths } from "./task-change.mjs";
 
@@ -144,6 +144,158 @@ export function worktreeChecks(repo, currentRef) {
   return checked;
 }
 
+function reportCommitHashes(body) {
+  const heading = /^[ \t]*(?:#{1,6}[ \t]+)?Commit\b[^\r\n]*\r?$/gim;
+  const match = heading.exec(body);
+  if (!match) return [];
+  const start = match.index + match[0].length;
+  const next = /^[ \t]*(?:#{1,6}[ \t]+)?(?:Changes|Checks|Assumptions|Open)\b[^\r\n]*$/gim;
+  next.lastIndex = start;
+  const end = next.exec(body)?.index ?? body.length;
+  const section = body.slice(start, end);
+  if (/\b(?:none|no code|review-only)\b/i.test(section)) return [];
+  return [...new Set(section.match(/\b[\da-f]{7,64}\b/giu) ?? [])].map((hash) =>
+    hash.toLowerCase(),
+  );
+}
+
+export function repositoryName(repo) {
+  const common = gitResult(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (common.code !== 0)
+    throw new Error("Git could not locate this repository's common directory.");
+  const main = dirname(resolve(common.stdout.trim()));
+  for (let dir = dirname(main); dir !== dirname(dir); dir = dirname(dir)) {
+    if (existsSync(resolve(dir, "pnpm-workspace.yaml")))
+      return relative(dir, main).replaceAll("\\", "/") || ".";
+  }
+  return existsSync(resolve(main, "pnpm-workspace.yaml")) ? "." : null;
+}
+
+export async function pendingTaskChecks(repo, currentRef, client) {
+  if (!client?.listThreads || !client?.getThread)
+    throw new Error("Coditz task-state client is unavailable; waiting-task state is unknown.");
+  const listed = await client.listThreads();
+  if (!Array.isArray(listed))
+    throw new Error("Coditz returned an invalid thread list; waiting-task state is unknown.");
+  const reviewTasks = listed.filter((thread) => thread?.status === "review");
+  const repoName = repositoryName(repo);
+  const checked = [];
+  for (const listedThread of reviewTasks) {
+    const number = String(listedThread.number ?? (listedThread.id ? `T${listedThread.id}` : ""));
+    if (!/^T\d+$/i.test(number))
+      throw new Error("Coditz returned a review task without a valid number; state is unknown.");
+    const task = await client.getThread(number);
+    if (task?.status !== "review" || !Number.isInteger(Number(task.assignment_round)))
+      throw new Error(`${number}: current review round is unavailable; task state is unknown.`);
+    const messages = Array.isArray(task.messages) ? task.messages : null;
+    if (!messages)
+      throw new Error(`${number}: current-round report is unavailable; task state is unknown.`);
+    const reports = messages.filter((message) => message?.kind === "report");
+    const report = reports.at(-1);
+    if (!report || typeof report.body !== "string")
+      throw new Error(`${number}: current-round report is unavailable; task state is unknown.`);
+    const reportRound = report.assignment_round ?? report.round;
+    if (reportRound !== undefined && Number(reportRound) !== Number(task.assignment_round))
+      throw new Error(
+        `${number}: latest report does not match assignment round ${task.assignment_round}.`,
+      );
+    const parts = task.imerge?.parts;
+    if (parts !== undefined && !Array.isArray(parts))
+      throw new Error(`${number}: report repository evidence is invalid; task state is unknown.`);
+    const relevant = (parts ?? []).some((part) => part?.repo === repoName);
+    if (!relevant) {
+      const hashes = reportCommitHashes(report.body);
+      const localHash = hashes.some(
+        (hash) => gitResult(repo, ["rev-parse", "--verify", `${hash}^{commit}`]).code === 0,
+      );
+      if ((!parts?.length && hashes.length) || localHash)
+        throw new Error(
+          `${number}: report/repository evidence does not identify this repository; task state is unknown.`,
+        );
+      continue;
+    }
+    const hashes = reportCommitHashes(report.body);
+    const commits = hashes.flatMap((hash) => {
+      const found = gitResult(repo, ["rev-parse", "--verify", `${hash}^{commit}`]);
+      return found.code === 0 ? [found.stdout.trim()] : [];
+    });
+    if (!commits.length)
+      throw new Error(
+        `${number}: current report names ${repoName} but its commit is unavailable locally; conflict state is unknown.`,
+      );
+    const conflicts = [];
+    for (const commit of [...new Set(commits)]) {
+      const result = gitResult(repo, [
+        "merge-tree",
+        "--write-tree",
+        "--name-only",
+        currentRef,
+        commit,
+      ]);
+      const paths = conflictsFrom(`${result.stdout}\n${result.stderr}`);
+      if (result.code !== 0) conflicts.push(...(paths.length ? paths : ["merge-tree failed"]));
+    }
+    checked.push({ task: number, branch: repoName, conflicts: [...new Set(conflicts)] });
+  }
+  return checked;
+}
+
+export async function loadCoditzTaskClient(repo, workerName = process.env.DOOTZ_WORKER) {
+  if (!workerName || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/u.test(workerName))
+    throw new Error("Set DOOTZ_WORKER to the current worker name; caller identity is unknown.");
+  let workspace = resolve(repo);
+  let dootzRoot;
+  while (workspace !== dirname(workspace)) {
+    const candidate = resolve(workspace, "devkits", "dootz", "src");
+    if (
+      existsSync(resolve(workspace, "pnpm-workspace.yaml")) &&
+      existsSync(resolve(candidate, "config.ts"))
+    ) {
+      dootzRoot = candidate;
+      break;
+    }
+    workspace = dirname(workspace);
+  }
+  if (!dootzRoot)
+    throw new Error(
+      "The existing Dootz config and call helpers are unavailable; waiting-task state is unknown.",
+    );
+  const configPath = resolve(dootzRoot, "config.ts");
+  const callPath = resolve(dootzRoot, "coditz.ts");
+  if (!existsSync(configPath) || !existsSync(callPath))
+    throw new Error(
+      "The existing Dootz config and call helpers are unavailable; waiting-task state is unknown.",
+    );
+  const [{ loadConfig, getWorkerKey }, { call }] = await Promise.all([
+    import(pathToFileURL(configPath).href),
+    import(pathToFileURL(callPath).href),
+  ]);
+  const token = getWorkerKey(workerName);
+  if (!token)
+    throw new Error(`No Dootz key is configured for ${workerName}; waiting-task state is unknown.`);
+  const { url } = loadConfig();
+  const get = (path) => call(url, token, "GET", path);
+  return {
+    async listThreads() {
+      const rows = [];
+      let before;
+      for (let page = 0; page < 100; page += 1) {
+        const query = new URLSearchParams({ status: "review", limit: "200" });
+        if (before) query.set("before", before);
+        const batch = await get(`/threads?${query.toString()}`);
+        if (!Array.isArray(batch)) throw new Error("Coditz returned an invalid thread page.");
+        rows.push(...batch);
+        if (batch.length < 200) return rows;
+        const last = batch.at(-1);
+        before = String(last?.number ?? (last?.id ? `T${last.id}` : ""));
+        if (!/^T\d+$/i.test(before)) throw new Error("Coditz pagination cursor is unavailable.");
+      }
+      throw new Error("Coditz review list exceeded the safe pagination limit; state is unknown.");
+    },
+    getThread: (number) => get(`/threads/${encodeURIComponent(number)}`),
+  };
+}
+
 function taskFiles(repo) {
   const folder = resolve(repo, "assist/changes");
   if (!existsSync(folder)) return [];
@@ -283,7 +435,11 @@ function parseArgs(args) {
   return result;
 }
 
-export async function runReady({ repo: inputRepo = process.cwd(), reportPath = null } = {}) {
+export async function runReady({
+  repo: inputRepo = process.cwd(),
+  reportPath = null,
+  coditzClient,
+} = {}) {
   const repo = resolve(inputRepo);
   const lines = ["# pnpm ready", `- Repository: ${repo}`];
   const checks = [];
@@ -320,7 +476,8 @@ export async function runReady({ repo: inputRepo = process.cwd(), reportPath = n
         ? `merged ${sync.remote}/${sync.mainName}`
         : `already includes ${sync.remote}/${sync.mainName}`,
     );
-    const related = worktreeChecks(repo, "HEAD");
+    const taskClient = coditzClient ?? (await loadCoditzTaskClient(repo));
+    const related = await pendingTaskChecks(repo, "HEAD", taskClient);
     const conflicts = related.filter((entry) => entry.conflicts.length);
     add(
       "Other waiting task worktrees",
@@ -332,7 +489,7 @@ export async function runReady({ repo: inputRepo = process.cwd(), reportPath = n
                 `${entry.task}: ${entry.conflicts.length ? `conflict ${entry.conflicts.join(", ")}` : "clean"}`,
             )
             .join("; ")
-        : "none with a committed task change file",
+        : "no task is waiting for review",
     );
 
     const base = sync.remoteRef;

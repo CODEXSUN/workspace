@@ -7,6 +7,8 @@ import test from "node:test";
 import {
   checkMainSync,
   parseWorktrees,
+  pendingTaskChecks,
+  repositoryName,
   runReady,
   scanSecrets,
   supportsChangedTests,
@@ -34,6 +36,7 @@ function repoFixture(t) {
   execFileSync("git", ["config", "user.name", "Ready Test"], { cwd: repo });
   execFileSync("git", ["config", "user.email", "ready@example.invalid"], { cwd: repo });
   git(repo, "remote", "add", "origin", remote);
+  put(repo, "pnpm-workspace.yaml", "packages: []\n");
   put(repo, "base.txt", "base\n");
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "base");
@@ -89,7 +92,10 @@ test("ready marks absent required scripts red in an integrated run", async (t) =
   );
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "ready fixture");
-  const result = await runReady({ repo });
+  const result = await runReady({
+    repo,
+    coditzClient: { listThreads: async () => [], getThread: async () => null },
+  });
   assert.equal(result.passed, false);
   assert.match(result.checks.find((item) => item.label === "Typecheck").detail, /missing/u);
   assert.match(result.checks.find((item) => item.label === "Build").detail, /missing/u);
@@ -161,4 +167,57 @@ test("ready names task branches and files that conflict with another waiting tas
   assert.equal(results.length, 1);
   assert.equal(results[0].task, "T2");
   assert.deepEqual(results[0].conflicts, ["shared.txt"]);
+});
+
+test("ready checks current review reports from Coditz and ignores closed, cancelled, and reworked tasks", async (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  put(repo, "task.txt", "task\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "task");
+  const commit = git(repo, "rev-parse", "HEAD");
+  const requested = [];
+  const client = {
+    async listThreads() {
+      return [
+        { number: "T2", status: "review" },
+        { number: "T3", status: "closed" },
+        { number: "T4", status: "cancelled" },
+        { number: "T5", status: "working" },
+      ];
+    },
+    async getThread(number) {
+      requested.push(number);
+      return {
+        status: "review",
+        assignment_round: 3,
+        imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
+        messages: [
+          { kind: "report", assignment_round: 2, body: `Commit\n- ${"f".repeat(40)}\n` },
+          { kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit\n- ${commit}\n` },
+        ],
+      };
+    },
+  };
+  const results = await pendingTaskChecks(repo, "HEAD", client);
+  assert.deepEqual(requested, ["T2"]);
+  assert.deepEqual(results, [{ task: "T2", branch: ".", conflicts: [] }]);
+});
+
+test("ready fails closed when a waiting report or current-round evidence is unavailable", async (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  const client = {
+    async listThreads() {
+      return [{ number: "T2", status: "review" }];
+    },
+    async getThread() {
+      return { status: "review", assignment_round: 2, messages: [] };
+    },
+  };
+  await assert.rejects(
+    pendingTaskChecks(repo, "HEAD", client),
+    /current-round report is unavailable/u,
+  );
+  await assert.rejects(pendingTaskChecks(repo, "HEAD", null), /client is unavailable/u);
 });
