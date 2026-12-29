@@ -73,7 +73,7 @@ export function changedFilesSinceRelease(rootDir) {
   const accepted = lastReleaseCommit(root);
   if (accepted && !isAncestor(root, accepted, "HEAD"))
     throw new Error("Accepted main release baseline is not an ancestor of HEAD; refusing to audit a divergent history.");
-  const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
+  const releases = hasGitRoot(root) ? releaseCommitsSince(root, accepted, "HEAD") : [];
   const boundary = releases.at(-1)?.commit ?? accepted;
   return pendingChanges(root, boundary).map((change) => change.path);
 }
@@ -113,7 +113,9 @@ function parseNameStatus(output) {
 }
 
 function treeChanges(rootDir, from, to) {
-  if (!from || from === to) return [];
+  if (from === to) return [];
+  if (!from) return gitText(rootDir, ["ls-tree", "-r", "--name-only", "-z", to])
+    .split("\0").filter(Boolean).map(path => ({ status: "A", path }));
   return parseNameStatus(gitText(rootDir, ["diff", "--no-renames", "--name-status", "-z", from, to, "--"]));
 }
 
@@ -122,6 +124,8 @@ function pendingChanges(rootDir, boundary) {
   const add = (items) => { for (const change of items) changes.set(change.path, change); };
   if (boundary) {
     try { add(treeChanges(rootDir, boundary, "HEAD")); } catch { /* no usable committed baseline */ }
+  } else {
+    try { add(treeChanges(rootDir, null, "HEAD")); } catch { /* no committed tree yet */ }
   }
   try { add(parseNameStatus(gitText(rootDir, ["diff", "--no-renames", "--name-status", "-z", "HEAD", "--"]))); } catch { /* not a Git worktree */ }
   try {
@@ -132,7 +136,8 @@ function pendingChanges(rootDir, boundary) {
 }
 
 function releaseCommitsSince(rootDir, base, head) {
-  const revisions = execGit(rootDir, ["rev-list", "--ancestry-path", "--reverse", "--topo-order", `${base}..${head}`]).split(/\r?\n/u).filter(Boolean);
+  const range = base ? ["--ancestry-path", `${base}..${head}`] : [head];
+  const revisions = execGit(rootDir, ["rev-list", "--reverse", "--topo-order", ...range]).split(/\r?\n/u).filter(Boolean);
   const releases = [];
   for (const commit of revisions) {
     const subject = execGit(rootDir, ["show", "-s", "--format=%s", commit]);
@@ -268,11 +273,10 @@ export function auditDatabaseReleaseHistory(rootDir, currentChangelog) {
   const failures = [];
   try { gitText(root, ["rev-parse", "--is-inside-work-tree"]); } catch { return { failures, intervals: [], pending: [] }; }
   const base = lastReleaseCommit(root);
-  if (!base) {
-    failures.push("Cannot verify database changes without an accepted release baseline on main.");
-    return { failures, intervals: [], pending: [] };
-  }
-  if (!isAncestor(root, base, "HEAD")) {
+  // A new app has no accepted marker yet. Audit its first release from the
+  // empty tree, including initial migrations; never treat existing schema as
+  // already checked just because it is committed on main.
+  if (base && !isAncestor(root, base, "HEAD")) {
     failures.push("Cannot verify database changes because the accepted main release baseline is not an ancestor of HEAD.");
     return { failures, intervals: [], pending: [] };
   }
@@ -283,7 +287,7 @@ export function auditDatabaseReleaseHistory(rootDir, currentChangelog) {
   let previous = base;
   for (const release of releases) {
     try {
-      execFileSync("git", ["merge-base", "--is-ancestor", previous, release.commit], { cwd: root, stdio: "ignore" });
+      if (previous) execFileSync("git", ["merge-base", "--is-ancestor", previous, release.commit], { cwd: root, stdio: "ignore" });
       const entry = releaseEntryAt(root, release.commit, release.subject);
       const changes = treeChanges(root, previous, release.commit);
       const files = databaseFilesForInterval(root, previous, release.commit, changes, entry);
@@ -305,7 +309,7 @@ export function auditDatabaseReleaseHistory(rootDir, currentChangelog) {
       failures.push(`Latest release #${entry.reference} says Database update: No, but changes since its boundary affect database sources or registry: ${files.join(", ")}.`);
     return { failures, intervals, pending: files };
   } catch (error) {
-    failures.push(`Cannot verify pending database changes: ${error instanceof Error ? error.message : String(error)}`);
+    failures.push(`Cannot verify pending database changes${base ? "" : " without an accepted release baseline or valid initial changelog"}: ${error instanceof Error ? error.message : String(error)}`);
     return { failures, intervals, pending: [] };
   }
 }
@@ -314,16 +318,15 @@ function resolveDatabaseUpdate(rootDir, requested, changelog) {
   if (requested === true || requested === false) return { files: [], hasUpdate: requested, mode: "manual" };
   const root = resolve(rootDir);
   const accepted = lastReleaseCommit(root);
-  if (!accepted && hasGitRoot(root)) throw new Error("Cannot determine database update without an accepted release baseline on main.");
   if (accepted && !isAncestor(root, accepted, "HEAD"))
     throw new Error("Accepted main release baseline is not an ancestor of HEAD; refusing to estimate database changes.");
-  const releases = accepted ? releaseCommitsSince(root, accepted, "HEAD") : [];
+  const releases = hasGitRoot(root) ? releaseCommitsSince(root, accepted, "HEAD") : [];
   const boundary = releases.at(-1)?.commit ?? accepted;
   const changes = pendingChanges(root, boundary);
   let entry;
   try { entry = changelogEntry(changelog ?? readFileSync(resolve(root, CHANGELOG_FILE), "utf8")); }
   catch { entry = { update: false, block: "" }; }
-  const files = databaseFilesForInterval(root, boundary ?? "HEAD", "WORKTREE", changes, entry);
+  const files = databaseFilesForInterval(root, boundary, "WORKTREE", changes, entry);
   return { files, hasUpdate: files.length > 0, mode: "auto" };
 }
 
