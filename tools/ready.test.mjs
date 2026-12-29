@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  checkMainSync,
+  parseWorktrees,
+  scanSecrets,
+  supportsChangedTests,
+  worktreeChecks,
+} from "./ready.mjs";
+
+const git = (cwd, ...args) =>
+  execFileSync(
+    "git",
+    ["-c", "user.name=Ready Test", "-c", "user.email=ready@example.invalid", ...args],
+    { cwd, encoding: "utf8" },
+  ).trim();
+const put = (cwd, path, content) => {
+  mkdirSync(join(cwd, path, ".."), { recursive: true });
+  writeFileSync(join(cwd, path), content);
+};
+function repoFixture(t) {
+  const root = mkdtempSync(join(tmpdir(), "ready-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const remote = join(root, "remote.git"),
+    repo = join(root, "repo");
+  mkdirSync(repo);
+  git(root, "init", "-q", "--bare", "--initial-branch=main", remote);
+  git(repo, "init", "-q", "-b", "main");
+  execFileSync("git", ["config", "user.name", "Ready Test"], { cwd: repo });
+  execFileSync("git", ["config", "user.email", "ready@example.invalid"], { cwd: repo });
+  git(repo, "remote", "add", "origin", remote);
+  put(repo, "base.txt", "base\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "base");
+  git(repo, "push", "-qu", "origin", "main");
+  return { root, remote, repo };
+}
+
+test("changed tests are selected only when the repo runner advertises the option", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "ready-test-option-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.equal(supportsChangedTests(root, { scripts: { test: "tsx tools/test.ts" } }), false);
+  put(
+    root,
+    "tools/test.ts",
+    'const args = process.argv.slice(2); if (args.includes("--changed")) runChanged();\n',
+  );
+  assert.equal(supportsChangedTests(root, { scripts: { test: "tsx tools/test.ts" } }), true);
+});
+
+test("secret scan catches key material and credential assignments without flagging examples", () => {
+  const token = ["gh", "p_", "x".repeat(24)].join("");
+  const findings = scanSecrets(["src/token.ts", "README.md", ".env.example"], (file) => {
+    if (file === "src/token.ts") return `export const token = "${token}";`;
+    if (file === "README.md") return "Use API_KEY=your-example-value in local setup.";
+    return "API_KEY=replace-me\n";
+  });
+  assert.deepEqual(findings, ["src/token.ts: possible GitHub token."]);
+  assert.match(scanSecrets([".env.local"], () => "")[0], /credential or private-key file/u);
+});
+
+test("worktree listing parser ignores detached heads", () => {
+  const entries = parseWorktrees(
+    "worktree C:/work/main\nHEAD abc\nbranch refs/heads/main\n\nworktree C:/work/task\nHEAD def\nbranch refs/heads/worktree/T580\n\nworktree C:/work/other\nHEAD ghi\ndetached\n",
+  );
+  assert.deepEqual(
+    entries.map(({ branch }) => branch),
+    ["main", "worktree/T580"],
+  );
+});
+
+test("ready fast-forwards newest main into a clean task branch", (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  put(repo, "task.txt", "task\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "task");
+  git(repo, "switch", "-q", "main");
+  put(repo, "main-update.txt", "latest main\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "main update");
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "switch", "-q", "worktree/T1");
+  const result = checkMainSync(repo, "worktree/T1");
+  assert.equal(result.updated, true);
+  assert.equal(
+    readFileSync(join(repo, "main-update.txt"), "utf8").replaceAll("\r\n", "\n"),
+    "latest main\n",
+  );
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
+test("ready reports main conflicts without starting a merge", (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  put(repo, "base.txt", "task edit\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "task edit");
+  const taskHead = git(repo, "rev-parse", "HEAD");
+  git(repo, "switch", "-q", "main");
+  put(repo, "base.txt", "main edit\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "main edit");
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "switch", "-q", "worktree/T1");
+  assert.throws(() => checkMainSync(repo, "worktree/T1"), /base\.txt/u);
+  assert.equal(git(repo, "rev-parse", "HEAD"), taskHead);
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
+test("ready names task branches and files that conflict with another waiting task", (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  put(repo, "shared.txt", "task one\n");
+  put(repo, "assist/changes/T1.md", "Title: One\nDatabase: No\nPoints:\n- One\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "T1");
+  const other = join(repo, "..", "other");
+  git(repo, "worktree", "add", "-qb", "worktree/T2", other, "main");
+  put(other, "shared.txt", "task two\n");
+  put(other, "assist/changes/T2.md", "Title: Two\nDatabase: No\nPoints:\n- Two\n");
+  git(other, "add", ".");
+  git(other, "commit", "-qm", "T2");
+  const results = worktreeChecks(repo, "HEAD");
+  assert.equal(results.length, 1);
+  assert.equal(results[0].task, "T2");
+  assert.deepEqual(results[0].conflicts, ["shared.txt"]);
+});

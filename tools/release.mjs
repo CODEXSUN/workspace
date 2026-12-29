@@ -2,9 +2,10 @@
 
 import { execFileSync } from "node:child_process";
 import { constants as fsConstants } from "node:fs";
-import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { acquireReleaseLock } from "./release-lock.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const LOG_PATH = join("assist", "documentation", "CHANGELOG.md");
@@ -155,15 +156,7 @@ function buildEntry({ version, title, database, migration, existingData, appNote
 
 async function prepareRelease(repoPath, options) {
   const repo = resolve(repoPath);
-  const lockPath = join(repo, ".release-prepare.lock");
-  try {
-    await mkdir(lockPath);
-  } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") {
-      throw new Error("Another release prepare is already running for this repository.");
-    }
-    throw error;
-  }
+  const unlock = acquireReleaseLock(repo, "release prepare");
   try {
     const packagePath = join(repo, "package.json");
     const pkg = JSON.parse(await readFile(packagePath, "utf8"));
@@ -197,9 +190,7 @@ async function prepareRelease(repoPath, options) {
     const subject = `#${reference} - ${title}`;
     console.log(subject);
     return { version: next, reference, subject, logPath: LOG_PATH.replaceAll("\\", "/") };
-  } finally {
-    await rm(lockPath, { recursive: true, force: true });
-  }
+  } finally { unlock(); }
 }
 
 function parseNewestEntry(content) {

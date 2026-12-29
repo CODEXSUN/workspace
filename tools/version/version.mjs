@@ -3,6 +3,7 @@ import path from "node:path";
 import process from "node:process";
 import { createInterface } from "node:readline/promises";
 import { bumpNextVersion, describeBump } from "../version-bump.mjs";
+import { acquireReleaseLock } from "../release-lock.mjs";
 
 const root = process.cwd();
 const packageJsonPath = path.join(root, "package.json");
@@ -21,14 +22,18 @@ if (command === "append") {
     note: readArg("--note") ?? "Updated foundation work.",
     title: readArg("--title") ?? "Foundation progress",
   };
-  const preview = await buildChangelogAppend(entryOptions);
   const dryRun = args.includes("--dry-run");
   const yes = args.includes("--yes");
   if (dryRun && yes) throw new Error("Choose either --yes or --dry-run.");
+  const preview = await buildChangelogAppend(entryOptions);
   if (dryRun) printChangelogDryRun(preview);
   else if (yes || (await approveWrite(() => printChangelogDryRun(preview)))) {
-    await writeFile(changelogPath, preview.content);
-    console.log(`Appended changelog entry under ${preview.sectionHeader}`);
+    const unlock = acquireReleaseLock(root, "changelog append");
+    try {
+      const current = await buildChangelogAppend(entryOptions);
+      await writeFile(changelogPath, current.content);
+      console.log(`Appended changelog entry under ${current.sectionHeader}`);
+    } finally { unlock(); }
   } else console.log("Cancelled. No files changed.");
   process.exit(0);
 }
@@ -37,13 +42,18 @@ if (command === "bump") {
   const explicitVersion = readArg("--version");
   const title = readArg("--title") ?? "Version update";
   const databaseUpdate = readArg("--database-update") ?? "No";
-  const pkg = JSON.parse(await readFile(packageJsonPath, "utf8"));
+  const migration = readArg("--migration");
+  const existingData = readArg("--existing-data");
   const dryRun = args.includes("--dry-run");
   const yes = args.includes("--yes");
   if (dryRun && yes) throw new Error("Choose either --yes or --dry-run.");
   if (!explicitVersion) {
     const runBump = () =>
-      bumpNextVersion(root, title, { databaseUpdate: databaseUpdate.toLowerCase() === "yes" });
+      bumpNextVersion(root, title, {
+        databaseUpdate: databaseUpdate.toLowerCase() === "yes",
+        migration,
+        existingData,
+      });
     if (dryRun) printBumpDryRun(describeBump(root, title));
     else if (yes || (await approveWrite(() => printBumpDryRun(describeBump(root, title))))) {
       const result = runBump();
@@ -52,8 +62,9 @@ if (command === "bump") {
     process.exit(0);
   }
   const applyExplicit = async () => {
-    pkg.version = explicitVersion;
-    await writeFile(packageJsonPath, `${JSON.stringify(pkg, null, 2)}\n`);
+    const current = JSON.parse(await readFile(packageJsonPath, "utf8"));
+    current.version = explicitVersion;
+    await writeFile(packageJsonPath, `${JSON.stringify(current, null, 2)}\n`);
     await setVersionState(explicitVersion);
     await appendChangelogEntry({
       databaseUpdate,
@@ -74,7 +85,8 @@ if (command === "bump") {
       ),
     ))
   ) {
-    await applyExplicit();
+    const unlock = acquireReleaseLock(root, "explicit version update");
+    try { await applyExplicit(); } finally { unlock(); }
   } else console.log("Cancelled. No files changed.");
   process.exit(0);
 }
