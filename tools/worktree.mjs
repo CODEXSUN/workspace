@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync 
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { configuredPorts, createWorktreeEnv, envEntries, hasFixedWebPort, portAvailable } from "./worktree-env.mjs";
+import { folderSize } from "./worktree-size.mjs";
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -149,6 +150,7 @@ async function add(name) {
     }
     if (plan.kind === "missing") continue;
     console.log(`    created ${to}${plan.values.has("DB_NAME") ? ` (DB_NAME=${plan.values.get("DB_NAME")})` : ""}`);
+    if (plan.remoteDatabaseSkipped) console.log("    local DB host is not loopback; kept blank .env.example database values");
     for (const file of configPaths(target))
       if (hasFixedWebPort(read(file))) console.warn(`  WARNING: ${file}: web:dev here still talks to the main server`);
   }
@@ -384,28 +386,6 @@ async function doctor(name, repair = false) {
   }
 }
 
-function bytesForFolder(dir, seen) {
-  const stack = [dir];
-  let logical = 0, unique = 0;
-  while (stack.length) {
-    const path = stack.pop();
-    let entries;
-    try { entries = readdirSync(path, { withFileTypes: true }); } catch { continue; }
-    for (const entry of entries) {
-      if (entry.isSymbolicLink()) continue;
-      const child = join(path, entry.name);
-      if (entry.isDirectory()) { stack.push(child); continue; }
-      try {
-        const file = statSync(child, { bigint: true });
-        const size = Number(file.size);
-        logical += size;
-        const id = file.ino === 0n ? resolve(child).toLowerCase() : `${file.dev}:${file.ino}`;
-        if (!seen.has(id)) { seen.add(id); unique += size; }
-      } catch { /* A file disappearing during the estimate is left out. */ }
-    }
-  }
-  return { logical, unique };
-}
 const sizeText = bytes => `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
 
 function remove(name) {
@@ -466,16 +446,18 @@ function sync(name) {
 function list() {
   const names = directories(worktreeRoot), repos = knownRepos(), counts = new Map([["merged and clean", 0], ["unsaved work", 0], ["private files", 0], ["unmerged work", 0], ["unclear", 0]]);
   const seenFiles = new Set();
-  let logicalBytes = 0, uniqueBytes = 0;
+  const sizeDeadline = Date.now() + 60_000;
+  let logicalBytes = 0, uniqueBytes = 0, sizePartial = false;
   for (const name of names) {
     const protectedFolder = Object.hasOwn(STACKS, name);
     const reasons = protectedFolder ? ["main app folder is protected"] : keepReasons(name, { probeInUse: false });
     const category = cleanCategory(reasons);
     counts.set(category, (counts.get(category) ?? 0) + 1);
-    const size = bytesForFolder(join(worktreeRoot, name), seenFiles);
+    const size = folderSize(join(worktreeRoot, name), seenFiles, sizeDeadline);
     logicalBytes += size.logical;
     uniqueBytes += size.unique;
-    console.log(`${name}: ${category} · ${sizeText(size.unique)} unique here${reasons.length ? ` · ${reasons.join("; ")}` : ""}`);
+    sizePartial ||= size.partial;
+    console.log(`${name}: ${category} · ${sizeText(size.unique)} unique here${size.partial ? " · size partial (60-second limit)" : ""}${reasons.length ? ` · ${reasons.join("; ")}` : ""}`);
     for (const repo of repos) {
       const target = targetFor(join(worktreeRoot, name), repo);
       if (!existsSync(join(target, ".git"))) continue;
@@ -488,7 +470,7 @@ function list() {
     }
   }
   console.log(`Folders: ${names.length}. ${[...counts].map(([label, count]) => `${label}: ${count}`).join(" · ")}.`);
-  console.log(`Disk estimate: ${sizeText(uniqueBytes)} unique file data; ${sizeText(logicalBytes)} logical size (hard-linked package files count once in unique total).`);
+  console.log(`Disk estimate${sizePartial ? " (PARTIAL: 60-second limit reached; totals include scanned files only)" : ""}: ${sizeText(uniqueBytes)} unique file data; ${sizeText(logicalBytes)} logical size (hard-linked package files count once in unique total).`);
 }
 
 try {
@@ -504,7 +486,7 @@ try {
     if (command === "add") await add(name);
     else if (command === "sync") sync(name);
     else remove(name);
-  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] | worktree doctor [<name> [--repair]] | worktree list | worktree sync <name> | worktree remove <name> | worktree clean [--yes] [--keep a,b]");
+  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] | worktree doctor [<name> [--repair]] | worktree list (size scan capped at 60s) | worktree sync <name> | worktree remove <name> | worktree clean [--yes] [--keep a,b]");
 } catch (error) {
   console.error(`wt: ${error.message}`);
   process.exitCode = 1;

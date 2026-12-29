@@ -44,6 +44,7 @@ export function rewriteEnv(text, values, ports) {
 }
 
 const localDatabaseKeys = ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"];
+const isLoopbackHost = value => ["localhost", "127.0.0.1", "::1"].includes(String(value ?? "").trim().toLowerCase());
 const safeFallbackKeys = new Set([
   ...localDatabaseKeys, "DB_NAME", "PORT", "API_PORT", "WEB_PORT", "HOST", "APP_NAME", "LOG_LEVEL", "NODE_ENV",
   "DEV_ACTOR", "QUEUE", "BACKUP_DIR", "OVERDUE_REPORT_MINUTES", "OVERDUE_QUESTION_MINUTES",
@@ -67,6 +68,7 @@ function setEnvValue(text, key, value) {
 /** Start from the tracked example; copy only local DB credentials from an untracked .env. */
 export function mergeLocalDatabaseAccess(example, localEnv) {
   const entries = envEntries(localEnv);
+  if (!isLoopbackHost(entries.get("DB_HOST")?.value)) return example;
   let result = example;
   for (const key of localDatabaseKeys) if (entries.has(key)) result = setEnvValue(result, key, entries.get(key).value);
   return result;
@@ -75,8 +77,10 @@ export function mergeLocalDatabaseAccess(example, localEnv) {
 /** Repos without an example get an allowlisted local template, never copied tokens or app passwords. */
 export function safeFallbackEnv(localEnv) {
   const entries = envEntries(localEnv);
+  const localDatabase = isLoopbackHost(entries.get("DB_HOST")?.value);
   const lines = [];
   for (const [key, { value }] of entries) {
+    if (localDatabaseKeys.includes(key) && !localDatabase) continue;
     if (!safeFallbackKeys.has(key) || (/(?:token|secret|password|api[_-]?key)/i.test(key) && key !== "DB_PASSWORD")) continue;
     lines.push(`${key}=${encodedEnvValue(value)}`);
   }
@@ -154,6 +158,7 @@ export async function createWorktreeEnv(source, target, worktree, used, availabl
   if (!existsSync(source)) return { kind: "missing" };
   const sourceText = readFileSync(source, "utf8");
   const localText = localPath && existsSync(localPath) ? readFileSync(localPath, "utf8") : sourceText;
+  const localHost = envEntries(localText).get("DB_HOST")?.value;
   const isExample = source.endsWith(".env.example");
   const original = isExample
     ? mergeLocalDatabaseAccess(sourceText, localText)
@@ -167,7 +172,7 @@ export async function createWorktreeEnv(source, target, worktree, used, availabl
   const plan = await planEnv(original, main, worktree, used, available);
   try { writeFileSync(target, plan.text, { flag: "wx" }); }
   catch (error) { if (error.code === "EEXIST") return existing(); throw error; }
-  return { kind: "created", ...plan };
+  return { kind: "created", remoteDatabaseSkipped: Boolean(localHost && !isLoopbackHost(localHost)), ...plan };
 }
 
 /** Fixed Vite ports or proxy targets still refer to the main server. */

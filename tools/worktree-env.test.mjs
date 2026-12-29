@@ -77,11 +77,32 @@ test("worktree env uses the example and overlays only local database access", as
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("remote database credentials stay out of worktree env and are identified without printing values", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worktree-env-remote-"));
+  try {
+    const example = join(dir, ".env.example"), local = join(dir, ".env"), target = join(dir, "target.env");
+    const blank = "DB_HOST=\nDB_PORT=3306\nDB_USER=\nDB_PASSWORD=\nDB_NAME=app_dev\nPORT=5050\n";
+    writeFileSync(example, blank);
+    writeFileSync(local, "DB_HOST=db.example.test\nDB_PORT=3307\nDB_USER=remote-user\nDB_PASSWORD=remote-password-must-not-copy\nDB_NAME=app_dev\nPORT=5050\n");
+    const result = await createWorktreeEnv(example, target, "remote", new Set(), free, local);
+    const text = readFileSync(target, "utf8");
+    assert.equal(result.remoteDatabaseSkipped, true);
+    assert.match(text, /DB_HOST=\n/);
+    assert.match(text, /DB_PORT=3306\n/);
+    assert.match(text, /DB_USER=\n/);
+    assert.doesNotMatch(text, /remote-user|remote-password-must-not-copy|db\.example\.test/);
+    assert.match(text, /DB_NAME=(?:"app_wt_remote_dev"|app_wt_remote_dev)/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("repos without an example retain only safe local settings", () => {
   const text = safeFallbackEnv("DB_HOST=localhost\nDB_USER=dev\nDB_PASSWORD=pw\nDB_NAME=app_dev\nAPI_PORT=5000\nJWT_SECRET=main-secret\nSERVICE_TOKEN=main-token\nADMIN_PASSWORD=main-admin\n");
   assert.match(text, /DB_PASSWORD="pw"/);
   assert.match(text, /API_PORT="5000"/);
   assert.doesNotMatch(text, /main-secret|main-token|main-admin/);
+  const remote = safeFallbackEnv("DB_HOST=db.example.test\nDB_USER=remote-user\nDB_PASSWORD=remote-password\nDB_NAME=app_dev\nAPI_PORT=5000\n");
+  assert.doesNotMatch(remote, /db\.example\.test|remote-user|remote-password/);
+  assert.match(remote, /DB_NAME="app_dev"/);
 });
 
 test("detects a port held by a running server", async () => {
