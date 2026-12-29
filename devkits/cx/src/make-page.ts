@@ -81,7 +81,7 @@ export async function makePage(
   }
   plan.set(join(appRoot, "web/src/generated/routes.tsx"), await webRoutes(config));
   plan.set(configPath, `${JSON.stringify(config, null, 2)}\n`);
-  await writePlan(plan, options.dryRun, options.force);
+  await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
 }
 
 /** web/src/generated/routes.tsx: every page (sample data) and module (real API) in the user desk menu. */

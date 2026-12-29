@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -159,6 +159,25 @@ test("check rejects app-owned WorkspaceCanvas and list-page widths", () => {
     f.put("web/src/desks/desk.tsx", '<WorkspaceCanvas />');
     f.put("web/src/modules/request/list.css", '[data-cx="list-page"] { display: grid; }');
     assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("check rejects app-owned navigation and direct browser history writes", () => {
+  const f = fixture();
+  try {
+    f.put("web/src/navigation.ts", "export const navigate = () => {};\n");
+    f.put("web/src/modules/request/list.page.tsx", "window.history.pushState({}, '', '/request');\n");
+    f.put("web/src/modules/request/form.page.tsx", "window.history.replaceState({}, '', '/request');\n");
+    const result = f.check();
+    assert.match(result.logs, /remove app-owned navigation\.ts and use TanStack Router/u);
+    assert.equal((result.logs.match(/use TanStack Router instead of writing window\.history/gu) ?? []).length, 2);
+    unlinkSync(join(f.root, "apps", "demo", "web/src/navigation.ts"));
+    f.put("web/src/modules/request/list.page.tsx", 'import { useQuery } from "@tanstack/react-query";\nimport { useNavigate } from "@tanstack/react-router";\nconst path = window.location.pathname;\n');
+    f.put("web/src/modules/request/form.page.tsx", '{\n  name: "samples",\n  type: "lines",\n  fields: [{\n    name: "tests",\n    type: "ticks"\n  }]\n}');
+    const clean = f.check();
+    assert.equal(clean.count, 0, clean.logs);
   } finally {
     f.cleanup();
   }

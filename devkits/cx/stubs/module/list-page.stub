@@ -1,68 +1,82 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type EntityListColumn, ListPage, toast, useAuth } from "@codexsun/ui/web";
-import { useCallback, useEffect, useState } from "react";
+import { useMemo } from "react";
 {{REFERENCE_REQUEST_IMPORT}}import { type {{MODEL_NAME}}, {{CAMEL}}Api } from "./api.ts";{{REFERENCE_LABELS}}
+import { listQueryFromSearch, listSearchFromQuery, selectListPage, type RouteSearch } from "../../list-route-state.ts";
 
 {{LIST_COLUMNS_TOP}}
 
-// Links stay inside the current desk (/app, /admin, /sa): base = path up to this module.
-const moduleBase = () => {
-  const parts = window.location.pathname.split("/");
+function moduleBase(pathname: string) {
+  const parts = pathname.split("/");
   const index = parts.indexOf("{{ENTITY_SLUG}}");
   return index < 0 ? "/{{ENTITY_SLUG}}" : parts.slice(0, index + 1).join("/");
-};
-const go = (to: string) => {
-  window.history.pushState({}, "", to);
-  window.dispatchEvent(new PopStateEvent("popstate"));
-};
+}
 
 export function {{COMPONENT_NAME}}ListPage() {
-  const { can } = useAuth();
-  const [rows, setRows] = useState<{{MODEL_NAME}}[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");{{REFERENCE_SETUP}}
+  const { can, user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const routeSearch = location.search as RouteSearch;
+  const listQuery = useMemo(() => listQueryFromSearch(routeSearch), [routeSearch]);
 {{LIST_COLUMNS_INNER}}
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-{{REFERENCE_LOAD}}
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not load {{ENTITY_LOWER}}.");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const open = (record: {{MODEL_NAME}}) => go(`${moduleBase()}/${record.uuid}`);
-  const remove = async (record: {{MODEL_NAME}}) => {
-    try {
-      await {{CAMEL}}Api.remove(record.uuid);
+  const list = useQuery({
+    queryKey: ["{{ENTITY_SLUG}}", user?.id],
+    queryFn: async () => {
+{{REFERENCE_QUERY}}
+    },
+    placeholderData: keepPreviousData,
+  });
+  const rows = list.data?.rows ?? [];
+  const referenceLabels = list.data?.referenceLabels ?? {};
+  const page = useMemo(() => selectListPage(rows, columns, listQuery), [rows, columns, listQuery]);
+  const remote = {
+    query: listQuery,
+    total: page.total,
+    filterOptions: [
+      { id: "active", label: "Active" },
+      { id: "inactive", label: "Inactive" },
+    ],
+    onQueryChange: (next: typeof listQuery, reason: string) => {
+      void navigate({
+        to: location.pathname as never,
+        search: (current: RouteSearch) => listSearchFromQuery(current, next),
+        replace: reason === "search",
+      } as never);
+    },
+  };
+  const remove = useMutation({
+    mutationFn: (record: {{MODEL_NAME}}) => {{CAMEL}}Api.remove(record.uuid),
+    onSuccess: async () => {
       toast.success("{{SINGULAR_LABEL}} deleted");
-      await load();
-    } catch (cause) {
-      toast.error(cause instanceof Error ? cause.message : "Delete failed.");
-    }
+      await queryClient.invalidateQueries({ queryKey: ["{{ENTITY_SLUG}}", user?.id] });
+    },
+    onError: (cause) => toast.error(cause instanceof Error ? cause.message : "Delete failed."),
+  });
+  const open = (record: {{MODEL_NAME}}) => {
+    void navigate({
+      to: `${moduleBase(location.pathname)}/${record.uuid}` as never,
+      search: true,
+    } as never);
   };
 
   return (
     <ListPage
       label="{{ENTITY_LABEL}}"
       itemLabel="{{ENTITY_LOWER}}"
-      data={rows}
+      data={page.items}
+      remote={remote}
       columns={columns}
       getRowId={(record) => record.uuid}
-      loading={loading}
-      error={error || undefined}
-      onRetry={() => void load()}
+      loading={list.isPending}
+      error={list.isError ? (list.error instanceof Error ? list.error.message : "Could not load {{ENTITY_LOWER}}.") : undefined}
+      onRetry={() => void list.refetch()}
       onView={open}
       permissionPrefix="{{ENTITY_SLUG}}"
       onEdit={can("{{ENTITY_SLUG}}.update") ? open : undefined}
-      onDelete={can("{{ENTITY_SLUG}}.delete") ? (record) => void remove(record) : undefined}
+      onDelete={can("{{ENTITY_SLUG}}.delete") ? (record) => remove.mutate(record) : undefined}
     />
   );
 }

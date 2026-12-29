@@ -47,6 +47,7 @@ const MODULE_FILES = ["module", "service", "migration", "seed", "test"];
 const CX_OWNED = ["api/src/modules/index.ts", "web/src/generated/routes.tsx"];
 const WEB_IMPORTS = [
   /^react(-dom)?(\/|$)/u,
+  /^@tanstack\/react-(?:query|router)$/u,
   /^@codexsun\/(ui\/web|contracts)$/u,
   /^lucide-react$/u,
   /^\.\.?\//u,
@@ -129,6 +130,14 @@ export function checkApp(root: string, appSlug: string): number {
   // Lines are edited through their parent's form and never have their own desk or API.
   const webFiles = sourceFiles(join(appRoot, "web/src"));
   const apiFiles = sourceFiles(join(appRoot, "api/src"));
+  const navigationPath = join(appRoot, "web/src/navigation.ts");
+  if (existsSync(navigationPath)) add(navigationPath, 0, "remove app-owned navigation.ts and use TanStack Router");
+  for (const path of webFiles) {
+    scan(path, (line) => /\bwindow\s*\.\s*history\s*\.\s*(?:pushState|replaceState|go)\s*\(/u.test(line)
+      ? "use TanStack Router instead of writing window.history"
+      : undefined,
+    );
+  }
   for (const path of sourceFiles(join(appRoot, "web/src"), true)) {
     if (path.endsWith(".css")) {
       const source = readFileSync(path, "utf8");
