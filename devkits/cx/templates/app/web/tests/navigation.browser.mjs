@@ -54,18 +54,18 @@ try {
   await page.getByLabel("Email").fill("user@example.test");
   await page.getByLabel("Password").fill("pass");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator('[data-cx="desk.overview"]').waitFor();
+  await page.locator('[data-cx="overview-top"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/app");
   assert.equal(new URL(page.url()).searchParams.get("keep"), "one");
 
-  await page.goto(`${origin}/`);
-  await page.locator('[data-cx="site.logout"]').click();
+  await page.getByRole("button", { name: "User menu for Test User" }).click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await page.locator('[data-cx="login-page"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/login");
   await page.getByLabel("Email").fill("admin@example.test");
   await page.getByLabel("Password").fill("pass");
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.locator('[data-cx="desk.overview"]').waitFor();
+  await page.locator('[data-cx="overview-top"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/admin");
 
   await page.goto(`${origin}/app?tab=one`);
@@ -81,11 +81,11 @@ try {
   assert.equal(listAddress.searchParams.get("filter.status"), "draft");
   await page.goto(`${origin}/app/widgets/new`);
   await page.locator('[data-cx="upsert-form"]').waitFor();
-  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), "name");
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("name")), "name");
   await page.goBack();
   await page.locator('[data-cx="list-page"]').waitFor();
   await page.goBack();
-  await page.locator('[data-cx="desk.overview"]').waitFor();
+  await page.locator('[data-cx="overview-top"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/app");
   assert.equal(new URL(page.url()).searchParams.get("tab"), "one");
   await page.goto(`${origin}/admin?tab=two`);
@@ -98,7 +98,7 @@ try {
       const shell = document.querySelector('[data-cx="main-layout"]');
       frames.push({
         login: Boolean(document.querySelector('[data-cx="login-page"]')),
-        emptyShell: Boolean(shell && !document.querySelector('[data-cx="desk.overview"]')),
+        emptyShell: Boolean(shell && !document.querySelector('[data-cx="overview-top"]')),
       });
       if (performance.now() - started < 1600) requestAnimationFrame(capture);
       else sessionStorage.setItem("cx-navigation-frames", JSON.stringify(frames));
@@ -106,7 +106,7 @@ try {
     requestAnimationFrame(capture);
   });
   await page.reload();
-  await page.locator('[data-cx="desk.overview"]').waitFor();
+  await page.locator('[data-cx="overview-top"]').waitFor();
   await page.waitForTimeout(1700);
   const frames = await page.evaluate(() => JSON.parse(sessionStorage.getItem("cx-navigation-frames") || "[]"));
   assert.ok(frames.length > 3, "F5 frame samples were recorded");
