@@ -50,6 +50,7 @@ try {
   await page.goto(`${origin}/app?keep=one`);
   await page.locator('[data-cx="login-page"]').waitFor();
   assert.match(page.url(), /\/login\?returnTo=/u);
+  assert.equal(await page.evaluate(() => document.activeElement?.id), "login-email");
   await page.getByLabel("Email").fill("user@example.test");
   await page.getByLabel("Password").fill("pass");
   await page.getByRole("button", { name: "Sign in" }).click();
@@ -78,6 +79,11 @@ try {
   assert.equal(listAddress.searchParams.get("sort"), "name:desc");
   assert.equal(listAddress.searchParams.get("page"), "2");
   assert.equal(listAddress.searchParams.get("filter.status"), "draft");
+  await page.goto(`${origin}/app/widgets/new`);
+  await page.locator('[data-cx="upsert-form"]').waitFor();
+  assert.equal(await page.evaluate(() => (document.activeElement as HTMLInputElement | null)?.name), "name");
+  await page.goBack();
+  await page.locator('[data-cx="list-page"]').waitFor();
   await page.goBack();
   await page.locator('[data-cx="desk.overview"]').waitFor();
   assert.equal(new URL(page.url()).pathname, "/app");
