@@ -156,6 +156,75 @@ test("accept carries database details into the release and keeps the audit green
   );
 });
 
+test("accept refuses a changed HEAD after confirming the immutable release SHA", async (t) => {
+  const { repo, candidate } = fixture(t);
+  await assert.rejects(
+    acceptRelease({
+      repoPath: repo,
+      commit: candidate,
+      approver: "sutra",
+      confirmPush: async () => {
+        git(repo, "commit", "--allow-empty", "-m", "unapproved concurrent commit");
+        return true;
+      },
+    }),
+    /HEAD changed after push confirmation/u,
+  );
+});
+
+test("accept retry does not push an old accepted SHA after HEAD advances", async (t) => {
+  const { repo, candidate } = fixture(t);
+  const first = await acceptRelease({ repoPath: repo, commit: candidate, approver: "sutra" });
+  git(repo, "commit", "--allow-empty", "-m", "later local change");
+  await assert.rejects(
+    acceptRelease({
+      repoPath: repo,
+      commit: candidate,
+      approver: "sutra",
+      confirmPush: async () => true,
+    }),
+    /HEAD changed after push confirmation/u,
+  );
+  assert.notEqual(git(repo, "rev-parse", "HEAD"), first.commit);
+});
+
+test("accept works in a local-only repository without inventing a remote", async (t) => {
+  const { repo, candidate } = fixture(t);
+  git(repo, "remote", "remove", "origin");
+  const result = await acceptRelease({
+    repoPath: repo,
+    commit: candidate,
+    approver: "sutra",
+    confirmPush: async () => {
+      throw new Error("must not prompt");
+    },
+  });
+  assert.equal(result.localOnly, true);
+  assert.equal(result.pushed, false);
+  assert.equal(
+    execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
+    result.commit,
+  );
+});
+
+test("release preparation failure leaves main and the task fragment untouched", async (t) => {
+  const { repo, candidate } = fixture(t);
+  git(repo, "config", "user.name", "");
+  git(repo, "config", "user.email", "");
+  const before = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+  await assert.rejects(acceptRelease({ repoPath: repo, commit: candidate, approver: "sutra" }));
+  assert.equal(
+    execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
+    before,
+  );
+  assert.doesNotThrow(() =>
+    execFileSync("git", ["cat-file", "-e", `${candidate}:assist/changes/T580.md`], {
+      cwd: repo,
+      stdio: "ignore",
+    }),
+  );
+});
+
 test("accept refuses unauthorized callers and worker version edits before touching main", async (t) => {
   const unauthorized = fixture(t);
   const mainBefore = execFileSync("git", ["rev-parse", "HEAD"], {

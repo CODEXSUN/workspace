@@ -43,10 +43,17 @@ export function scanSecrets(files, read = (file) => readFileSync(file, "utf8")) 
     let content;
     try {
       content = read(file);
-    } catch {
+    } catch (error) {
+      findings.push(
+        `${file}: could not read changed file (${error instanceof Error ? error.message : String(error)}).`,
+      );
       continue;
     }
-    if (Buffer.byteLength(content, "utf8") > 2_000_000) continue;
+    if (Buffer.byteLength(content, "utf8") > 2_000_000) {
+      findings.push(`${file}: changed file exceeds the 2 MB secret-scan limit.`);
+      continue;
+    }
+    if (content.includes("\0")) continue;
     for (const [kind, pattern] of SECRET_PATTERNS) {
       if (pattern.test(content)) findings.push(`${file}: possible ${kind}.`);
     }
@@ -196,7 +203,14 @@ function nestedDirty(repo) {
 }
 
 function changedFiles(repo, base, head) {
-  return git(repo, ["diff", "--name-only", "--no-renames", `${base}...${head}`, "--"])
+  return git(repo, [
+    "diff",
+    "--name-only",
+    "--diff-filter=ACMRTUXB",
+    "--no-renames",
+    `${base}...${head}`,
+    "--",
+  ])
     .split(/\r?\n/u)
     .filter(Boolean);
 }
@@ -208,15 +222,18 @@ export function checkMainSync(repo, branch) {
     gitResult(repo, ["config", "--get", "branch.main.merge"]).stdout.trim() || "refs/heads/main";
   const mainName = mergeRef.replace(/^refs\/heads\//u, "");
   const remoteRef = `refs/remotes/${remote}/${mainName}`;
-  const fetch = gitResult(repo, ["fetch", "--no-tags", remote, mainName]);
-  if (fetch.code !== 0)
+  const hasRemote = gitResult(repo, ["remote", "get-url", remote]).code === 0;
+  const fetch = hasRemote ? gitResult(repo, ["fetch", "--no-tags", remote, mainName]) : null;
+  if (hasRemote && fetch.code !== 0)
     throw new Error(
       `Could not fetch newest ${remote}/${mainName}: ${(fetch.stderr || fetch.stdout).trim()}`,
     );
   const head = git(repo, ["rev-parse", "HEAD"]);
-  const main = git(repo, ["rev-parse", remoteRef]);
+  const mainRef = hasRemote ? remoteRef : "refs/heads/main";
+  const main = git(repo, ["rev-parse", mainRef]);
   const ahead = gitResult(repo, ["merge-base", "--is-ancestor", main, head]);
-  if (ahead.code === 0) return { remote, mainName, remoteRef, updated: false };
+  if (ahead.code === 0)
+    return { remote, mainName, remoteRef: mainRef, updated: false, localOnly: !hasRemote };
   const conflictCheck = gitResult(repo, ["merge-tree", "--write-tree", "--name-only", head, main]);
   if (conflictCheck.code !== 0) {
     const conflicts = conflictsFrom(`${conflictCheck.stdout}\n${conflictCheck.stderr}`);
@@ -224,12 +241,12 @@ export function checkMainSync(repo, branch) {
       `Cannot take ${remote}/${mainName} into ${branch}; conflicts: ${conflicts.join(", ") || "merge-tree reported a conflict"}.`,
     );
   }
-  const merged = gitResult(repo, ["merge", "--no-edit", remoteRef]);
+  const merged = gitResult(repo, ["merge", "--no-edit", mainRef]);
   if (merged.code !== 0)
     throw new Error(
       `Could not merge ${remote}/${mainName}: ${(merged.stderr || merged.stdout).trim()}`,
     );
-  return { remote, mainName, remoteRef, updated: true };
+  return { remote, mainName, remoteRef: mainRef, updated: true, localOnly: !hasRemote };
 }
 
 function commandResult(repo, command, args, label) {
@@ -342,7 +359,7 @@ export async function runReady({ repo: inputRepo = process.cwd(), reportPath = n
     ];
     for (const [label, ...args] of commands) {
       if (!manifest.scripts?.[args[0]]) {
-        add(label, true, "no package script; parent recursive command covers this workspace");
+        add(label, false, `required ${args[0]} script is missing; no verified parent coverage`);
         continue;
       }
       const result = commandResult(repo, "pnpm", args, label);

@@ -7,6 +7,7 @@ import test from "node:test";
 import {
   checkMainSync,
   parseWorktrees,
+  runReady,
   scanSecrets,
   supportsChangedTests,
   worktreeChecks,
@@ -61,6 +62,37 @@ test("secret scan catches key material and credential assignments without flaggi
   });
   assert.deepEqual(findings, ["src/token.ts: possible GitHub token."]);
   assert.match(scanSecrets([".env.local"], () => "")[0], /credential or private-key file/u);
+});
+
+test("secret scan fails closed for unreadable and oversized changed files", () => {
+  assert.match(
+    scanSecrets(["src/unreadable.ts"], () => {
+      throw new Error("denied");
+    })[0],
+    /could not read changed file/u,
+  );
+  assert.match(scanSecrets(["src/large.ts"], () => "x".repeat(2_000_001))[0], /exceeds the 2 MB/u);
+  assert.deepEqual(
+    scanSecrets(["assets/image.bin"], () => "\0binary"),
+    [],
+  );
+});
+
+test("ready marks absent required scripts red in an integrated run", async (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  put(repo, "package.json", JSON.stringify({ name: "fixture", scripts: {} }));
+  put(
+    repo,
+    "assist/changes/T1.md",
+    "Title: Ready fixture\nDatabase: No\nPoints:\n- Check scripts\n",
+  );
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "ready fixture");
+  const result = await runReady({ repo });
+  assert.equal(result.passed, false);
+  assert.match(result.checks.find((item) => item.label === "Typecheck").detail, /missing/u);
+  assert.match(result.checks.find((item) => item.label === "Build").detail, /missing/u);
 });
 
 test("worktree listing parser ignores detached heads", () => {

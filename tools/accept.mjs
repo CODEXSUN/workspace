@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { isAbsolute, resolve } from "node:path";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { checkVersions } from "./check-versions.mjs";
@@ -117,8 +119,13 @@ function assertWorkerDidNotRelease(repo, base, candidate) {
   }
 }
 
-function pushCommand(repo, remote, mainName) {
-  const result = gitResult(repo, ["push", remote, `HEAD:refs/heads/${mainName}`]);
+function pushCommand(repo, remote, mainName, approvedCommit) {
+  const current = git(repo, ["rev-parse", "HEAD"]);
+  if (current !== approvedCommit)
+    throw new Error(
+      `HEAD changed after push confirmation (${approvedCommit} -> ${current}); confirm the new release SHA before pushing.`,
+    );
+  const result = gitResult(repo, ["push", remote, `${approvedCommit}:refs/heads/${mainName}`]);
   if (result.code !== 0)
     throw new Error(
       `Push rejected; no force was attempted: ${(result.stderr || result.stdout).trim()}`,
@@ -182,19 +189,22 @@ export async function acceptRelease({
         `pnpm accept must run in the main checkout; current branch is ${branch || "detached"}.`,
       );
     const tracking = mainTracking(repo);
-    const fetch = gitResult(repo, [
-      "fetch",
-      "--no-tags",
-      tracking.remote,
-      tracking.merge.replace(/^refs\/heads\//u, ""),
-    ]);
-    if (fetch.code !== 0)
+    const hasRemote = gitResult(repo, ["remote", "get-url", tracking.remote]).code === 0;
+    const fetch = hasRemote
+      ? gitResult(repo, [
+          "fetch",
+          "--no-tags",
+          tracking.remote,
+          tracking.merge.replace(/^refs\/heads\//u, ""),
+        ])
+      : { code: 1, stdout: "", stderr: "no configured remote" };
+    if (hasRemote && fetch.code !== 0)
       throw new Error(
         `Could not fetch ${tracking.remote}/${tracking.merge}: ${(fetch.stderr || fetch.stdout).trim()}`,
       );
-    const remoteMain = git(repo, ["rev-parse", tracking.remoteRef]);
+    const remoteMain = hasRemote ? git(repo, ["rev-parse", tracking.remoteRef]) : null;
     const localMain = git(repo, ["rev-parse", "HEAD"]);
-    if (localMain !== remoteMain) {
+    if (hasRemote && localMain !== remoteMain) {
       const remoteIsAncestor = gitResult(repo, [
         "merge-base",
         "--is-ancestor",
@@ -219,6 +229,15 @@ export async function acceptRelease({
     const prior = priorAcceptance(repo, candidate, "T\\d+");
     if (prior) {
       const version = assertVersions(repo, prior);
+      if (!hasRemote)
+        return {
+          accepted: true,
+          pushed: false,
+          commit: prior,
+          version,
+          alreadyAccepted: true,
+          localOnly: true,
+        };
       const push = await confirmPush({
         remote: tracking.remote,
         branch: tracking.merge.replace(/^refs\/heads\//u, ""),
@@ -232,6 +251,7 @@ export async function acceptRelease({
         repo,
         tracking.remote,
         tracking.merge.replace(/^refs\/heads\//u, ""),
+        prior,
       );
       return {
         accepted: true,
@@ -272,32 +292,67 @@ export async function acceptRelease({
     }
     const { path: changePath, metadata } = candidateChange;
     assertWorkerDidNotRelease(repo, "HEAD", candidate);
-    gitCheck(
-      repo,
-      ["merge", "--ff-only", candidate],
-      "Could not fast-forward the reviewed task commit",
-    );
-    gitCheck(repo, ["rm", "--", changePath], `Could not remove ${changePath}`);
-    const bump = bumpNextVersion(repo, metadata.title, {
-      databaseUpdate: metadata.database === "yes",
-      migration: metadata.migration,
-      existingData: metadata.existingData,
-      points: metadata.points,
-      lockHeld: true,
-    });
-    const precheck = checkVersions(repo, bump.subject);
-    if (precheck.failures.length)
-      throw new Error(
-        `Version check failed before release commit:\n- ${precheck.failures.join("\n- ")}`,
+    const integration = mkdtempSync(join(tmpdir(), "codexsun-release-"));
+    let releaseCommit;
+    let bump;
+    try {
+      gitCheck(
+        repo,
+        ["worktree", "add", "--detach", integration, "HEAD"],
+        "Could not prepare release integration worktree",
       );
-    gitCheck(repo, ["add", "-u"], "Could not stage the accepted task and release metadata");
-    gitCheck(
-      repo,
-      ["commit", "-m", bump.subject, "-m", `Task: ${metadata.task}\nCandidate: ${candidate}`],
-      "Could not commit release metadata",
-    );
-    const releaseCommit = git(repo, ["rev-parse", "HEAD"]);
+      gitCheck(
+        integration,
+        ["merge", "--ff-only", candidate],
+        "Could not integrate the reviewed task commit",
+      );
+      gitCheck(integration, ["rm", "--", changePath], `Could not remove ${changePath}`);
+      bump = bumpNextVersion(integration, metadata.title, {
+        databaseUpdate: metadata.database === "yes",
+        migration: metadata.migration,
+        existingData: metadata.existingData,
+        points: metadata.points,
+        lockHeld: true,
+      });
+      const precheck = checkVersions(integration, bump.subject);
+      if (precheck.failures.length)
+        throw new Error(
+          `Version check failed before release commit:\n- ${precheck.failures.join("\n- ")}`,
+        );
+      gitCheck(
+        integration,
+        ["add", "--", ...bump.packageFiles, "assist/documentation/CHANGELOG.md"],
+        "Could not stage only generated release metadata",
+      );
+      gitCheck(
+        integration,
+        ["commit", "-m", bump.subject, "-m", `Task: ${metadata.task}\nCandidate: ${candidate}`],
+        "Could not commit release metadata",
+      );
+      releaseCommit = git(integration, ["rev-parse", "HEAD"]);
+      assertVersions(integration, releaseCommit);
+      if (git(repo, ["rev-parse", "HEAD"]) !== localMain)
+        throw new Error("Main moved while the release was prepared; no release was applied.");
+      gitCheck(
+        repo,
+        ["merge", "--ff-only", releaseCommit],
+        "Could not fast-forward main to the checked release",
+      );
+    } finally {
+      gitResult(repo, ["worktree", "remove", "--force", integration]);
+      rmSync(integration, { recursive: true, force: true });
+    }
     const version = assertVersions(repo, releaseCommit);
+    if (!hasRemote)
+      return {
+        accepted: true,
+        pushed: false,
+        commit: releaseCommit,
+        version,
+        task: metadata.task,
+        subject: bump.subject,
+        localOnly: true,
+      };
     const push = await confirmPush({
       remote: tracking.remote,
       branch: tracking.merge.replace(/^refs\/heads\//u, ""),
@@ -318,6 +373,7 @@ export async function acceptRelease({
       repo,
       tracking.remote,
       tracking.merge.replace(/^refs\/heads\//u, ""),
+      releaseCommit,
     );
     return {
       accepted: true,
