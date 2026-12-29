@@ -221,3 +221,54 @@ test("ready fails closed when a waiting report or current-round evidence is unav
   );
   await assert.rejects(pendingTaskChecks(repo, "HEAD", null), /client is unavailable/u);
 });
+
+test("ready fails closed when the latest report omits its assignment round", async (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  const commit = git(repo, "rev-parse", "HEAD");
+  const client = {
+    async listThreads() { return [{ number: "T2", status: "review" }]; },
+    async getThread() {
+      return {
+        status: "review",
+        assignment_round: 3,
+        imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
+        messages: [{ kind: "report", body: `Changes\nDone\n\nCommit\n- ${commit}\n` }],
+      };
+    },
+  };
+  await assert.rejects(
+    pendingTaskChecks(repo, "HEAD", client),
+    /latest report round is unavailable/u,
+  );
+});
+
+test("ready fails closed without repository evidence, but accepts explicit no-code and other-repo reports", async (t) => {
+  const { repo } = repoFixture(t);
+  git(repo, "switch", "-qc", "worktree/T1");
+  const clientFor = (thread) => ({
+    async listThreads() { return [{ number: "T2", status: "review" }]; },
+    async getThread() { return thread; },
+  });
+  const missingParts = {
+    status: "review",
+    assignment_round: 2,
+    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nDocs only\n\nCommit\n- awaiting commit\n" }],
+  };
+  await assert.rejects(
+    pendingTaskChecks(repo, "HEAD", clientFor(missingParts)),
+    /report repository evidence is unavailable/u,
+  );
+
+  const noCode = {
+    ...missingParts,
+    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nReview only\n\nCommit\n- no code\n" }],
+  };
+  assert.deepEqual(await pendingTaskChecks(repo, "HEAD", clientFor(noCode)), []);
+
+  const otherRepo = {
+    ...missingParts,
+    imerge: { parts: [{ repo: "packages/ui", state: "not_checked_yet", files: [] }] },
+  };
+  assert.deepEqual(await pendingTaskChecks(repo, "HEAD", clientFor(otherRepo)), []);
+});

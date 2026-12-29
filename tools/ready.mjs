@@ -159,6 +159,17 @@ function reportCommitHashes(body) {
   );
 }
 
+function reportHasExplicitNoCode(body) {
+  const heading = /^[ \t]*(?:#{1,6}[ \t]+)?Commit\b[^\r\n]*\r?$/gim;
+  const match = heading.exec(body);
+  if (!match) return false;
+  const start = match.index + match[0].length;
+  const next = /^[ \t]*(?:#{1,6}[ \t]+)?(?:Changes|Checks|Assumptions|Open)\b[^\r\n]*$/gim;
+  next.lastIndex = start;
+  const section = body.slice(start, next.exec(body)?.index ?? body.length);
+  return /^\s*(?:[-*]\s*)?(?:none|no code|review-only)[.!]?\s*$/im.test(section);
+}
+
 export function repositoryName(repo) {
   const common = gitResult(repo, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
   if (common.code !== 0)
@@ -195,7 +206,9 @@ export async function pendingTaskChecks(repo, currentRef, client) {
     if (!report || typeof report.body !== "string")
       throw new Error(`${number}: current-round report is unavailable; task state is unknown.`);
     const reportRound = report.assignment_round ?? report.round;
-    if (reportRound !== undefined && Number(reportRound) !== Number(task.assignment_round))
+    if (!Number.isInteger(Number(reportRound)))
+      throw new Error(`${number}: latest report round is unavailable; task state is unknown.`);
+    if (Number(reportRound) !== Number(task.assignment_round))
       throw new Error(
         `${number}: latest report does not match assignment round ${task.assignment_round}.`,
       );
@@ -203,16 +216,16 @@ export async function pendingTaskChecks(repo, currentRef, client) {
     if (parts !== undefined && !Array.isArray(parts))
       throw new Error(`${number}: report repository evidence is invalid; task state is unknown.`);
     const relevant = (parts ?? []).some((part) => part?.repo === repoName);
+    const provesOtherRepository =
+      Array.isArray(parts) &&
+      parts.length > 0 &&
+      parts.every((part) => typeof part?.repo === "string" && part.repo && part.repo !== repoName);
+    if (reportHasExplicitNoCode(report.body)) continue;
     if (!relevant) {
-      const hashes = reportCommitHashes(report.body);
-      const localHash = hashes.some(
-        (hash) => gitResult(repo, ["rev-parse", "--verify", `${hash}^{commit}`]).code === 0,
+      if (provesOtherRepository) continue;
+      throw new Error(
+        `${number}: report repository evidence is unavailable or does not identify this repository; task state is unknown.`,
       );
-      if ((!parts?.length && hashes.length) || localHash)
-        throw new Error(
-          `${number}: report/repository evidence does not identify this repository; task state is unknown.`,
-        );
-      continue;
     }
     const hashes = reportCommitHashes(report.body);
     const commits = hashes.flatMap((hash) => {
