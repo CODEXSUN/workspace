@@ -7,7 +7,7 @@ import test from "node:test";
 import { auditDatabaseReleaseHistory, bumpNextVersion, bumpPatch, changedFilesSinceRelease, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
 import { checkVersions } from "./check-versions.mjs";
 
-function historyFixture({ withModuleRegistry = true } = {}) {
+function historyFixture({ withModuleRegistry = true, unmarkedInitial = false, initialDatabase = false } = {}) {
   const root = mkdtempSync(resolve(tmpdir(), "release-history-"));
   const put = (file, body) => { mkdirSync(resolve(root, file, ".."), { recursive: true }); writeFileSync(resolve(root, file), body); };
   const git = (...args) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
@@ -25,12 +25,12 @@ function historyFixture({ withModuleRegistry = true } = {}) {
   put("api/src/modules/index.ts", "export const appModules = ['unit'];\n");
   put("api/src/migrations.ts", "export { appMigrations } from './modules/index.ts';\n");
   put("api/src/modules/unit/unit.migration.ts", "export const unitMigration = { up() {}, down() {} };\n");
-  put("assist/documentation/CHANGELOG.md", changelog("1.0.3", "3", "Accepted baseline", ["Existing release."]));
+  put("assist/documentation/CHANGELOG.md", changelog("1.0.3", "3", "Accepted baseline", ["Existing release."], initialDatabase));
   git("init", "-q", "-b", "main");
   git("config", "user.name", "Release History Test");
   git("config", "user.email", "release-history@example.invalid");
   git("add", ".");
-  git("commit", "-qm", "#3 - Accepted baseline");
+  git("commit", "-qm", unmarkedInitial ? "Initial generated app" : "#3 - Accepted baseline");
   git("checkout", "-qb", "candidate");
   return { root, put, git, changelog };
 }
@@ -309,6 +309,77 @@ test("new migration files and dirty edits after the latest boundary are detected
     edited.put("api/src/modules/unit/unit.migration.ts", "export const unitMigration = { up() { alterSchema(); }, down() {} };\n");
     assert.ok(auditDatabaseReleaseHistory(edited.root).failures.some((failure) => failure.includes("Latest release #3 says Database update: No")));
   } finally { rmSync(edited.root, { recursive: true, force: true }); }
+});
+
+test("first release audits the initial schema instead of requiring a previous marker", () => {
+  const fixture = historyFixture({ unmarkedInitial: true, initialDatabase: true });
+  try {
+    assert.equal(describeBump(fixture.root).databaseUpdate.hasUpdate, true);
+    assert.ok(changedFilesSinceRelease(fixture.root).includes("api/src/modules/unit/unit.migration.ts"));
+    assert.deepEqual(checkVersions(fixture.root).failures, []);
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.ok(audit.pending.includes("api/src/modules/unit/unit.migration.ts"));
+    assert.ok(audit.pending.includes("api/src/modules/index.ts"));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("unmarked initial schema cannot be hidden under Database update No", () => {
+  const fixture = historyFixture({ unmarkedInitial: true });
+  try {
+    assert.equal(describeBump(fixture.root).databaseUpdate.hasUpdate, true);
+    assert.ok(checkVersions(fixture.root).failures.some(message => message.includes("Database update: No")));
+    assert.ok(auditDatabaseReleaseHistory(fixture.root).pending.includes("api/src/modules/unit/unit.migration.ts"));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("bootstrap checks every outgoing release, then counts only later migration edits", () => {
+  const fixture = historyFixture({ unmarkedInitial: true, initialDatabase: true });
+  try {
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "First marked release", ["Initial schema declared."], true));
+    fixture.git("add", "."); fixture.git("commit", "-qm", "#4 - First marked release");
+    followupRelease(fixture);
+    let audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.deepEqual(audit.failures, []);
+    assert.equal(audit.intervals.length, 2);
+    assert.equal(audit.intervals[0].from, null);
+    assert.ok(audit.intervals[0].files.includes("api/src/modules/unit/unit.migration.ts"));
+    assert.deepEqual(audit.intervals[1].files, []);
+    assert.equal(describeBump(fixture.root).databaseUpdate.hasUpdate, false);
+    fixture.put("api/src/modules/unit/unit.migration.ts", "export const unitMigration = { up() { alterSchema(); }, down() {} };\n");
+    audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.ok(audit.failures.some(message => message.includes("Latest release #6 says Database update: No")));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("a later release cannot cover an undeclared first-release migration", () => {
+  const fixture = historyFixture({ unmarkedInitial: true });
+  try {
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Undeclared schema", ["Incorrectly calls this code only."]));
+    fixture.git("add", "."); fixture.git("commit", "-qm", "#4 - Undeclared schema");
+    followupRelease(fixture);
+    assert.ok(auditDatabaseReleaseHistory(fixture.root).failures.some(message => message.includes("Release #4 says Database update: No")));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
+});
+
+test("an unmarked later main version is not silently trusted as a release boundary", () => {
+  const fixture = historyFixture();
+  try {
+    fixture.git("checkout", "main");
+    fixture.put("api/src/database/migrations/101_unmarked.ts", "export const unmarkedMigration = true;\n");
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.1.0" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.1.0", "1.0", "Unmarked app work", ["Added a table."], true));
+    fixture.git("add", "."); fixture.git("commit", "-qm", "T632 app work without release marker");
+    fixture.git("checkout", "-qb", "next-release");
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.1.1" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.1.1", "1.1", "Code-only menu", ["No new schema in this commit."]));
+    fixture.git("add", "."); fixture.git("commit", "-qm", "#1.1 - Code-only menu");
+    const audit = auditDatabaseReleaseHistory(fixture.root);
+    assert.ok(audit.failures.some(message => message.includes("Release #1.1 says Database update: No")));
+    assert.ok(audit.intervals[0].files.includes("api/src/database/migrations/101_unmarked.ts"));
+  } finally { rmSync(fixture.root, { recursive: true, force: true }); }
 });
 
 test("missing release baselines and malformed interval changelogs fail closed", () => {
