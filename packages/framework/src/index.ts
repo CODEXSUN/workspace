@@ -1,6 +1,6 @@
 // @codexsun/framework: the server base for every codexsun app. This file is the only public entry.
 export type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-export { autoCode, formatCode, nextCode } from "./behaviours/auto-code.ts";
+export { autoCode, formatCode, keepShownCode, nextCode, peekCode } from "./behaviours/auto-code.ts";
 // Behaviours: reusable one-line logic for modules.
 export { hashesPassword } from "./behaviours/hashes-password.ts";
 // Contracts (interfaces): what a repository, service, behaviour, activity log and module context must do.
@@ -47,6 +47,7 @@ export {
 } from "./database/unique-live.ts";
 export { type Env, EnvSchema, loadEnv } from "./env.ts";
 export { cleanPrivateFiles, deleteFilesOf, lockFiles, setDeleteDate } from "./files/lifecycle.ts";
+export { createPublicPhotoCopy, deletePublicPhotoCopy, openPublicPhotoCopy } from "./files/public-copy.ts";
 export { registerFileMultipart } from "./files/routes.ts";
 // HTTP: app, errors, health, the 7 module routes.
 export { type CreateAppOptions, createApp } from "./http/app.ts";

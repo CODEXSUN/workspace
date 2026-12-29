@@ -1,4 +1,4 @@
-import { GlobalLoaderProvider, ThemeProvider, Toaster } from "@codexsun/ui/web";
+import { GlobalLoaderProvider, ThemeProvider, Toaster, UnsavedChangesGuard } from "@codexsun/ui/web";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./app.tsx";
@@ -13,7 +13,10 @@ if (root) {
       <ThemeProvider>
         {/* One loader for the whole app: the logo with a small spinner (replaces the index.html one). */}
         <GlobalLoaderProvider brand={{ name: brand.name, logoSrc: brand.logoSrc, logoDarkSrc: brand.logoDarkSrc }}>
-          <App />
+          {/* Every form asks before unsaved input is lost: menu, links, Back, closing the tab. */}
+          <UnsavedChangesGuard>
+            <App />
+          </UnsavedChangesGuard>
           <Toaster />
         </GlobalLoaderProvider>
       </ThemeProvider>

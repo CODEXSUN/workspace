@@ -9,13 +9,13 @@ import {
   SYSTEM,
 } from "../contracts/index.ts";
 import type { Database, MigrationDb } from "../database/connection.ts";
-import { allFileRules, fileRules } from "../files/rules.ts";
-import { registerPrivateFiles } from "../files/routes.ts";
+import { physicalTable } from "../database/prefix.ts";
 import { registerFileModule } from "../files/registry.ts";
+import { registerPrivateFiles } from "../files/routes.ts";
+import { allFileRules, fileRules } from "../files/rules.ts";
 import { actorOf, registerCrudRoutes } from "../http/crud-routes.ts";
 import { HttpError } from "../http/errors.ts";
 import { Repository } from "./repository.ts";
-import { physicalTable } from "../database/prefix.ts";
 import { Service, type ServiceDeps } from "./service.ts";
 
 export type Desk = "user" | "admin" | "sa";
@@ -30,29 +30,57 @@ export type ReferenceDataSet = {
   rows: Array<Record<string, unknown> & { managed?: boolean }>;
 };
 
-export type ModuleReference = { field: string; table: string; label: string; target: string; title: string };
+export type ModuleReference = {
+  field: string;
+  table: string;
+  label: string;
+  target: string;
+  title: string;
+};
 
 /** Shared id hydration and server search for generated reference lookups. */
 export async function lookupReference(
   db: Database,
   reference: ModuleReference,
   query: { search?: string; ids?: string },
+  firmId?: number,
 ): Promise<Array<{ value: string; label: string }>> {
   if (query.ids !== undefined) {
     const requested = query.ids.split(",").filter(Boolean);
     const ids = [...new Set(requested)];
     if (requested.length > 200 || ids.some((id) => !/^[a-z0-9]{8}$/iu.test(id)))
-      throw new HttpError(422, "invalid", "Reference ids must be at most 200 public ids of 8 letters or digits.");
+      throw new HttpError(
+        422,
+        "invalid",
+        "Reference ids must be at most 200 public ids of 8 letters or digits.",
+      );
     if (!ids.length) return [];
-    const rows = await db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("uuid", "in", ids).orderBy(reference.title).execute();
-    return rows.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
+    let rowsQuery = db
+      .selectFrom(physicalTable(reference.table))
+      .select(["uuid", reference.title])
+      .where("uuid", "in", ids);
+    if (firmId !== undefined) rowsQuery = rowsQuery.where("firm_id", "=", firmId);
+    const rows = await rowsQuery.orderBy(reference.title).execute();
+    return rows.map((row) => ({
+      value: String(row.uuid),
+      label: String(row[reference.title] ?? ""),
+    }));
   }
   const search = query.search?.trim() ?? "";
-  if (search.length > 200) throw new HttpError(422, "invalid", "Reference search is limited to 200 characters.");
-  let rows = db.selectFrom(physicalTable(reference.table)).select(["uuid", reference.title]).where("deleted_at", "is", null).where("is_active", "=", true);
+  if (search.length > 200)
+    throw new HttpError(422, "invalid", "Reference search is limited to 200 characters.");
+  let rows = db
+    .selectFrom(physicalTable(reference.table))
+    .select(["uuid", reference.title])
+    .where("deleted_at", "is", null)
+    .where("is_active", "=", true);
+  if (firmId !== undefined) rows = rows.where("firm_id", "=", firmId);
   if (search) rows = rows.where(reference.title, "like", `%${search.replace(/[\\%_]/gu, "\\$&")}%`);
   const found = await rows.orderBy(reference.title).limit(50).execute();
-  return found.map((row) => ({ value: String(row.uuid), label: String(row[reference.title] ?? "") }));
+  return found.map((row) => ({
+    value: String(row.uuid),
+    label: String(row[reference.title] ?? ""),
+  }));
 }
 
 /** A child module mounted under one field of its parent record. */
@@ -100,8 +128,20 @@ export type ModuleOptions<T extends BaseRecord> = {
   schema: z.ZodObject;
   /** Columns the list search looks in. */
   searchable?: string[];
+  /** Isolate this module's records to the firm selected in the server session. */
+  firmScoped?: boolean;
+  /** Register the standard CSV export route and permission for this module. */
+  exportEnabled?: boolean;
+  /** Optional fields unique within a firm; soft-deleted rows release their value. */
+  uniqueWithinFirm?: string[];
   /** References validated against their target tables by the shared service. */
-  references?: Array<{ field: string; table: string; label: string; target: string; title: string }>;
+  references?: Array<{
+    field: string;
+    table: string;
+    label: string;
+    target: string;
+    title: string;
+  }>;
   /** Child record modules saved with this parent in one transaction. */
   lines?: ModuleLine[];
   /** Parent module name for a module used only as a child row. */
@@ -135,16 +175,24 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
   schema: z.ZodObject;
   behaviours: IBehaviour[];
   searchable: string[];
+  firmScoped: boolean;
+  exportEnabled: boolean;
+  uniqueWithinFirm: string[];
   lines: ModuleLine[];
   lineOf?: string;
   /** Adds the 7 routes (each behind its permission) and the permissions to the catalogue. */
   register(app: FastifyInstance, ctx: IModuleContext): void;
   /** A service on any database (used by register and by seeds). */
-  createService(db: MigrationDb, activity?: IActivityLog, lines?: ModuleLine[]): Service<T>;
+  createService(
+    db: MigrationDb,
+    activity?: IActivityLog,
+    lines?: ModuleLine[],
+    firmScopedTables?: ReadonlySet<string>,
+  ): Service<T>;
   incomingReferences: Array<{ field: string; table: string; label: string }>;
   references: Array<{ field: string; table: string; label: string; target: string; title: string }>;
   /** Saves sample rows through the service (same rules, e.g. hashing). Rows that clash are skipped. */
-  seed(db: MigrationDb, rows: Array<Record<string, unknown>>): Promise<void>;
+  seed(db: MigrationDb, rows: Array<Record<string, unknown>>, firmId?: number): Promise<void>;
 };
 
 function validateLineTree(parentName: string, parentSchema: z.ZodObject, lines: ModuleLine[]) {
@@ -168,10 +216,26 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
   const desk = options.desk ?? "user";
   const ServiceClass = options.service ?? Service<T>;
   const RepositoryClass = options.repository ?? Repository<T>;
+  const firmScoped = options.firmScoped ?? false;
+  const exportEnabled = options.exportEnabled ?? false;
+  // Modules without firms keep their export right: apps may guard an own export route with it.
+  const keepExportRight = exportEnabled || !firmScoped;
+  const uniqueWithinFirm = options.uniqueWithinFirm ?? [];
+  if (uniqueWithinFirm.some((field) => !Object.hasOwn(options.schema.shape, field)))
+    throw new Error(`Firm unique fields for '${options.name}' must exist in its schema.`);
 
-  const createService = (db: MigrationDb, activity?: IActivityLog, lines = options.lines ?? []) => {
+  const createService = (
+    db: MigrationDb,
+    activity?: IActivityLog,
+    lines = options.lines ?? [],
+    firmScopedTables?: ReadonlySet<string>,
+  ) => {
     const repo = new RepositoryClass(db, options.table, options.searchable ?? []);
-    repo.jsonFields = new Set([...fileRules(options.schema)].filter(([, rule]) => rule.kind === "images").map(([key]) => key));
+    repo.jsonFields = new Set(
+      [...fileRules(options.schema)]
+        .filter(([, rule]) => rule.kind === "images")
+        .map(([key]) => key),
+    );
     return new ServiceClass({
       db: db as Database,
       repo,
@@ -184,6 +248,8 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       lineOf: options.lineOf,
       references: options.references,
       incomingReferences: definition.incomingReferences,
+      firmScoped,
+      firmScopedTables,
     });
   };
 
@@ -195,9 +261,14 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     schema: options.schema,
     behaviours: options.behaviours ?? [],
     searchable: options.searchable ?? [],
+    firmScoped,
+    exportEnabled,
+    uniqueWithinFirm,
     lines: options.lines ?? [],
     ...(options.lineOf ? { lineOf: options.lineOf } : {}),
-    permissions: options.lineOf ? [] : modulePermissions(options.name),
+    permissions: options.lineOf
+      ? []
+      : modulePermissions(options.name).filter((key) => keepExportRight || !key.endsWith(".export")),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
     incomingReferences: [],
@@ -205,8 +276,10 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 
     register(app, ctx) {
       if (options.lineOf) return;
-      ctx.addPermissions(modulePermissions(options.name));
-      const moduleRights = modulePermissions(options.name);
+      const moduleRights = modulePermissions(options.name).filter(
+        (key) => keepExportRight || !key.endsWith(".export"),
+      );
+      ctx.addPermissions(moduleRights);
       for (const [role, actions] of Object.entries(options.defaults ?? {})) {
         ctx.addRoleDefaults(
           {
@@ -221,28 +294,67 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         );
       }
       const path = `/api/${options.name}`;
-      const service = createService(ctx.db, ctx.activity);
+      const service = createService(ctx.db, ctx.activity, undefined, ctx.firmScopedTables);
+      if (firmScoped && (options.routes || options.repository))
+        throw new Error(
+          `Firm-scoped module '${options.name}' cannot register custom routes or repositories.`,
+        );
       const privateFiles = allFileRules(options.schema, options.lines ?? []);
       if (privateFiles.size) {
-        registerFileModule(ctx.db, { name: options.name, table: options.table, schema: options.schema, lines: options.lines ?? [] });
+        registerFileModule(ctx.db, {
+          name: options.name,
+          table: options.table,
+          schema: options.schema,
+          lines: options.lines ?? [],
+        });
         const right = `${options.name}.files`;
         ctx.addPermissions([right]);
         const configured = options.defaults?.admin;
         if (configured !== undefined)
-          ctx.addRoleDefaults({ admin: configured === "*" || configured.includes("files") || configured.includes(right) ? [right] : [] }, [right]);
-        registerPrivateFiles(app, { module: options.name, table: options.table, rules: privateFiles, service, ctx });
+          ctx.addRoleDefaults(
+            {
+              admin:
+                configured === "*" || configured.includes("files") || configured.includes(right)
+                  ? [right]
+                  : [],
+            },
+            [right],
+          );
+        registerPrivateFiles(app, {
+          module: options.name,
+          table: options.table,
+          rules: privateFiles,
+          service,
+          ctx,
+          firmScoped,
+        });
       }
       registerCrudRoutes(app, {
         path,
         tag: options.name,
         service: service as never,
         schema: options.schema,
-        can: (action) => ctx.can(permission(options.name, action)),
+        exportEnabled,
+        can: (action) => ctx.can(permission(options.name, action), { firmScoped }),
       });
-      for (const reference of options.references ?? [])
-        app.get(`${path}/lookup/${reference.field}`, {
-          preHandler: ctx.can(permission(reference.target, "view")),
-        }, async (request) => lookupReference(ctx.db, reference, request.query as { search?: string; ids?: string }));
+      for (const reference of options.references ?? []) {
+        const targetFirmScoped = ctx.firmScopedTables.has(reference.table);
+        app.get(
+          `${path}/lookup/${reference.field}`,
+          {
+            preHandler: ctx.can(permission(reference.target, "view"), {
+              firmScoped: targetFirmScoped,
+            }),
+          },
+          async (request) =>
+            lookupReference(
+              ctx.db,
+              reference,
+              request.query as { search?: string; ids?: string },
+              targetFirmScoped ? actorOf(request).firmId : undefined,
+            ),
+        );
+      }
       options.routes?.({
         app,
         path,
@@ -253,7 +365,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         can(key) {
           const full = key.includes(".") ? key : `${options.name}.${key}`;
           ctx.addPermissions([full]);
-          return ctx.can(full);
+          return ctx.can(full, { firmScoped });
         },
         actor: actorOf,
       });
@@ -261,11 +373,13 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 
     createService,
 
-    async seed(db, rows) {
+    async seed(db, rows, firmId) {
+      if (firmScoped && !firmId)
+        throw new Error(`Firm-scoped module '${options.name}' needs a firm id to seed.`);
       const service = createService(db);
       for (const row of rows) {
         try {
-          await service.create(row, SYSTEM);
+          await service.create(row, { ...SYSTEM, ...(firmId ? { firmId } : {}) });
         } catch (error) {
           if ((error as { statusCode?: number }).statusCode !== 409) throw error;
         }
@@ -285,7 +399,12 @@ export function connectModuleReferences(modules: ModuleDefinition<BaseRecord>[])
     for (const reference of source.references) {
       if (reference.field.includes(".")) continue;
       const target = modules.find((item) => item.name === reference.target);
-      if (target) target.incomingReferences.push({ field: reference.field, table: physicalTable(source.table), label: source.label });
+      if (target)
+        target.incomingReferences.push({
+          field: reference.field,
+          table: physicalTable(source.table),
+          label: source.label,
+        });
     }
     for (const line of source.lines) connect(line.module as ModuleDefinition<BaseRecord>);
   };

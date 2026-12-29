@@ -2,7 +2,27 @@
 
 ## Version State
 
-Current version: 1.0.1
+Current version: 1.0.3
+
+## Unreleased
+
+### Changes
+
+- `cx check` verifies firm-scoped modules use generated firm migrations and flags direct repository/query bypasses.
+
+## 1.0.3 (26 Dec 2026)
+
+### Changes
+
+- New apps mount UnsavedChangesGuard: Save on top and at the bottom left of every form, and a question before unsaved input is lost.
+- `cx check` warns when an app does not mount it. The standard: mcp docs/04-standards/forms.md.
+
+## 1.0.2 (25 Dec 2026)
+
+### Changes
+
+- Generated desks use the shared OverviewTop block with default empty counters.
+- `cx check` warns when an app keeps a greeting function in its desk shell.
 
 ## 1.0.1
 

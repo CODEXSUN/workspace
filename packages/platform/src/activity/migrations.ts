@@ -1,4 +1,4 @@
-import { dropTable, type Migration, sql } from "@codexsun/framework";
+import { dropColumns, dropTable, extendTable, type Migration, sql } from "@codexsun/framework";
 
 export const activityMigration020: Migration = {
   source: import.meta.url + "#activityMigration020",
@@ -51,10 +51,17 @@ export const activityMigration021: Migration = {
   },
 };
 
+export const activityMigration022: Migration = {
+  source: import.meta.url + "#activityMigration022",
+  up: (db) => extendTable(db, "cx_activity", [["firm_id", "integer", undefined, { index: true }]]),
+  down: (db) => dropColumns(db, "cx_activity", ["firm_id"]),
+};
+
 /** cx_activity: one line per change of any record (create, update, delete, restore). Never edited or deleted. */
 export const activityMigrations: Record<string, Migration> = {
   "020_cx_activity": activityMigration020,
   // The activity page filters by table and by who, newest first; InnoDB keeps the id in every index, so these
   // also serve "order by id desc" without sorting. cx_activity grows fastest: see the archive note in the README.
   "021_cx_activity_indexes": activityMigration021,
+  "022_cx_activity_firm": activityMigration022,
 };

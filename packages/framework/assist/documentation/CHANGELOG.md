@@ -1,7 +1,26 @@
 # Changelog
 
+## 1.1.0
+
+- Modules can belong to a firm (`firmScoped`): every read, write, lookup, history and private file stays inside the firm of the session.
+- `exportEnabled` adds the CSV export. Modules without firms keep their export right as before.
+
+## 1.0.4
+
+- Public copies of approved private photos: createPublicPhotoCopy, openPublicPhotoCopy, deletePublicPhotoCopy. New random id, WebP without camera data, the original stays private.
+
+## 1.0.3
+
+- Automatic codes: peekCode shows the next free number without taking it
+- keepShownCode saves the shown number, or refuses it when another record has it
+
+## 1.0.2
+
+- `Service.guardLocked(action, current, actor, db, values)`: a module can refuse an update, delete or restore after the record is locked and before anything is written (owner, already sent, approved).
+
 ## Unreleased
 
+- Added opt-in firm-scoped module repository, history, reference lookup, and private file access.
 - Fix: rolling back to an older version failed (MariaDB 1906) on modules with a unique field, because the generated `<field>_live` column was written back. Generated columns are now never written and never sent to the browser or into new history lines.
 - Added nested line modules, ordered parent links, atomic parent saves, parent history snapshots and content-version checks.
 

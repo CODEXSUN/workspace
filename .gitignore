@@ -19,6 +19,8 @@ desktop.ini
 # Nested repositories
 /mcp/
 /devkits/coditz/
+/devkits/cxship/
+/devkits/imerge/
 /devkits/dootz/
 /packages/ui/
 /devkits/uiux/

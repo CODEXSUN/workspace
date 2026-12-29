@@ -24,6 +24,8 @@ export type ServiceDeps<T extends BaseRecord> = {
   lineOf?: string;
   references?: Array<{ field: string; table: string; label: string }>;
   incomingReferences?: Array<{ field: string; table: string; label: string }>;
+  firmScoped?: boolean;
+  firmScopedTables?: ReadonlySet<string>;
 };
 
 /**
@@ -39,6 +41,13 @@ export abstract class ServiceBase<T extends BaseRecord> {
   /** The module's repository (its own class when the module has one). */
   protected get repo(): Repository<T> {
     return this.deps.repo;
+  }
+
+  protected repoFor(actor?: Actor): Repository<T> {
+    if (!this.deps.firmScoped) return this.repo;
+    if (!actor?.firmId)
+      throw new HttpError(403, "firm-required", "Choose an active firm before using this module.");
+    return this.repo.withFirm(actor.firmId);
   }
 
   /** Physical table name for internal child-row queries. */
@@ -73,9 +82,18 @@ export abstract class ServiceBase<T extends BaseRecord> {
     if (!this.deps.lineOf) throw new Error("Only a line module can be saved beneath a parent.");
   }
 
-  protected async internalId(uuid: string, db: MigrationDb = this.db, withDeleted = false) {
+  protected async internalId(
+    uuid: string,
+    db: MigrationDb = this.db,
+    withDeleted = false,
+    actor?: Actor,
+  ) {
+    if (this.deps.firmScoped && !actor?.firmId)
+      throw new HttpError(403, "firm-required", "Choose an active firm before using this module.");
     let query = db.selectFrom(this.repo.table).select("id").where("uuid", "=", uuid);
     if (!withDeleted) query = query.where("deleted_at", "is", null);
+    if (this.deps.firmScoped && actor?.firmId !== undefined)
+      query = query.where("firm_id", "=", actor.firmId);
     const row = await query.executeTakeFirst();
     return row ? Number(row.id) : undefined;
   }
@@ -90,7 +108,7 @@ export abstract class ServiceBase<T extends BaseRecord> {
 
   protected addVersion(record: Values): Values {
     const { deleted_at: _deleted, ...clean } = record;
-    if (!(this.deps.lines?.length)) return clean;
+    if (!this.deps.lines?.length) return clean;
     const version = createHash("sha256").update(JSON.stringify(clean)).digest("base64url");
     return { ...clean, version };
   }
@@ -99,29 +117,50 @@ export abstract class ServiceBase<T extends BaseRecord> {
     const parsed = this.deps.schema.partial().parse(record) as Values;
     return {
       ...record,
-      ...Object.fromEntries(Object.keys(record).filter((key) => Object.hasOwn(parsed, key)).map((key) => [key, parsed[key]])),
+      ...Object.fromEntries(
+        Object.keys(record)
+          .filter((key) => Object.hasOwn(parsed, key))
+          .map((key) => [key, parsed[key]]),
+      ),
     } as T;
   }
 
   /** Active children, in the saved array order. Used by a parent service. */
   async getLines(parentId: number): Promise<Values[]> {
     this.requireLineModule();
-    const rows = await this.db.selectFrom(this.repo.table).select(["id", "uuid"])
-      .where("parent_id", "=", parentId).where("deleted_at", "is", null).orderBy("position", "asc").execute();
+    const rows = await this.db
+      .selectFrom(this.repo.table)
+      .select(["id", "uuid"])
+      .where("parent_id", "=", parentId)
+      .where("deleted_at", "is", null)
+      .orderBy("position", "asc")
+      .execute();
     const result: Values[] = [];
     for (const row of rows) {
       const record = await this.repo.find(String(row.uuid));
       if (record) {
-        result.push(this.addVersion(await this.attachLines(this.normalizeLine(record), Number(row.id))));
+        result.push(
+          this.addVersion(await this.attachLines(this.normalizeLine(record), Number(row.id))),
+        );
       }
     }
     return result;
   }
 
-  protected async syncLines(config: ModuleLine, parentId: number, rows: unknown[], actor: Actor, db: MigrationDb = this.db) {
+  protected async syncLines(
+    config: ModuleLine,
+    parentId: number,
+    rows: unknown[],
+    actor: Actor,
+    db: MigrationDb = this.db,
+  ) {
     const service = this.lineService(config, db);
-    const active = await db.selectFrom(service.storageTable).select("uuid")
-      .where("parent_id", "=", parentId).where("deleted_at", "is", null).execute();
+    const active = await db
+      .selectFrom(service.storageTable)
+      .select("uuid")
+      .where("parent_id", "=", parentId)
+      .where("deleted_at", "is", null)
+      .execute();
     const existing = new Set(active.map((row) => String(row.uuid)));
     const kept = new Set<string>();
     for (const [position, value] of rows.entries()) {
@@ -130,18 +169,29 @@ export abstract class ServiceBase<T extends BaseRecord> {
       const path = `${config.field}[${position}]`;
       if (uuid) {
         if (!existing.has(uuid) || kept.has(uuid))
-          throw new HttpError(422, "validation", `${path}.uuid does not belong to this parent or is repeated.`);
+          throw new HttpError(
+            422,
+            "validation",
+            `${path}.uuid does not belong to this parent or is repeated.`,
+          );
         kept.add(uuid);
         await service.updateLine(uuid, line, parentId, position, actor, path);
       } else {
         await service.createLine(line, parentId, position, actor, path);
       }
     }
-    for (const uuid of existing) if (!kept.has(uuid)) await service.deleteLine(uuid, parentId, actor);
+    for (const uuid of existing)
+      if (!kept.has(uuid)) await service.deleteLine(uuid, parentId, actor);
   }
 
   /** Inserts one child through its module schema and behaviours. Called only by a parent service. */
-  async createLine(input: unknown, parentId: number, position: number, actor: Actor, path: string): Promise<Values> {
+  async createLine(
+    input: unknown,
+    parentId: number,
+    position: number,
+    actor: Actor,
+    path: string,
+  ): Promise<Values> {
     this.requireLineModule();
     const raw = { ...(input as Values) };
     delete raw.uuid;
@@ -164,7 +214,7 @@ export abstract class ServiceBase<T extends BaseRecord> {
         throw new HttpError(422, "validation", `${path}: ${(error as Error).message}`);
       }
       const record = await repo.insert({ ...values, parent_id: parentId, position }, actor);
-      const id = await this.internalId(record.uuid, db);
+      const id = await this.internalId(record.uuid, db, false, actor);
       if (id === undefined) throw new HttpError(500, "internal", "Could not find the saved line.");
       for (const config of this.deps.lines ?? []) {
         const rows = split.lines[config.field];
@@ -176,7 +226,14 @@ export abstract class ServiceBase<T extends BaseRecord> {
   }
 
   /** Updates one child, including its nested child arrays, in the parent's transaction. */
-  async updateLine(inputUuid: string, input: unknown, parentId: number, position: number, actor: Actor, path: string): Promise<Values> {
+  async updateLine(
+    inputUuid: string,
+    input: unknown,
+    parentId: number,
+    position: number,
+    actor: Actor,
+    path: string,
+  ): Promise<Values> {
     this.requireLineModule();
     const raw = { ...(input as Values) };
     delete raw.uuid;
@@ -192,14 +249,24 @@ export abstract class ServiceBase<T extends BaseRecord> {
     }
     return this.inTransaction(actor, async (repo, _log, db) => {
       const locked = await repo.lock(inputUuid);
-      const id = await this.internalId(inputUuid, db);
-      const relation = await db.selectFrom(repo.table).select("parent_id").where("uuid", "=", inputUuid).executeTakeFirst();
+      const id = await this.internalId(inputUuid, db, false, actor);
+      const relation = await db
+        .selectFrom(repo.table)
+        .select("parent_id")
+        .where("uuid", "=", inputUuid)
+        .executeTakeFirst();
       if (!locked || id === undefined || Number(relation?.parent_id) !== parentId)
         throw new HttpError(422, "validation", `${path}.uuid does not belong to this parent.`);
       const lineValues = { ...values, parent_id: parentId, position };
       const normalized = this.normalizeLine(locked);
-      const changed = Number((locked as Values).position) !== position || Object.entries(values).some(([key, value]) => JSON.stringify((normalized as Values)[key]) !== JSON.stringify(value));
-      const record = changed ? (await repo.update(inputUuid, lineValues, actor)) as T : (await repo.find(inputUuid)) as T;
+      const changed =
+        Number((locked as Values).position) !== position ||
+        Object.entries(values).some(
+          ([key, value]) => JSON.stringify((normalized as Values)[key]) !== JSON.stringify(value),
+        );
+      const record = changed
+        ? ((await repo.update(inputUuid, lineValues, actor)) as T)
+        : ((await repo.find(inputUuid)) as T);
       for (const config of this.deps.lines ?? []) {
         const rows = split.lines[config.field];
         if (rows) await this.syncLines(config, id, rows, actor);
@@ -214,11 +281,17 @@ export abstract class ServiceBase<T extends BaseRecord> {
     this.requireLineModule();
     await this.beforeDelete(uuid, actor);
     await this.inTransaction(actor, async (repo, _log, db) => {
-      const relation = await db.selectFrom(repo.table).select(["id", "parent_id"]).where("uuid", "=", uuid)
-        .where("deleted_at", "is", null).forUpdate().executeTakeFirst();
+      const relation = await db
+        .selectFrom(repo.table)
+        .select(["id", "parent_id"])
+        .where("uuid", "=", uuid)
+        .where("deleted_at", "is", null)
+        .forUpdate()
+        .executeTakeFirst();
       if (!relation || Number(relation.parent_id) !== parentId) return;
       const id = Number(relation.id);
-      for (const config of this.deps.lines ?? []) await this.lineService(config).deleteLinesForParent(id, actor);
+      for (const config of this.deps.lines ?? [])
+        await this.lineService(config).deleteLinesForParent(id, actor);
       await repo.softDelete(uuid, actor);
     });
   }
@@ -226,18 +299,35 @@ export abstract class ServiceBase<T extends BaseRecord> {
   /** Soft deletes all active children and descendants of a parent. */
   async deleteLinesForParent(parentId: number, actor: Actor): Promise<void> {
     this.requireLineModule();
-    const rows = await this.db.selectFrom(this.repo.table).select("uuid").where("parent_id", "=", parentId)
-      .where("deleted_at", "is", null).execute();
+    const rows = await this.db
+      .selectFrom(this.repo.table)
+      .select("uuid")
+      .where("parent_id", "=", parentId)
+      .where("deleted_at", "is", null)
+      .execute();
     for (const row of rows) await this.deleteLine(String(row.uuid), parentId, actor);
   }
 
   /** Restores the exact active line set held in a parent history snapshot. */
-  protected async restoreLines(config: ModuleLine, parentId: number, rows: unknown[], actor: Actor, db: MigrationDb = this.db) {
+  protected async restoreLines(
+    config: ModuleLine,
+    parentId: number,
+    rows: unknown[],
+    actor: Actor,
+    db: MigrationDb = this.db,
+  ) {
     const service = this.lineService(config, db);
-    const active = await db.selectFrom(service.storageTable).select("uuid").where("parent_id", "=", parentId)
-      .where("deleted_at", "is", null).execute();
-    const all = await db.selectFrom(service.storageTable).select(["uuid", "deleted_at"])
-      .where("parent_id", "=", parentId).execute();
+    const active = await db
+      .selectFrom(service.storageTable)
+      .select("uuid")
+      .where("parent_id", "=", parentId)
+      .where("deleted_at", "is", null)
+      .execute();
+    const all = await db
+      .selectFrom(service.storageTable)
+      .select(["uuid", "deleted_at"])
+      .where("parent_id", "=", parentId)
+      .execute();
     const byUuid = new Map(all.map((row) => [String(row.uuid), row]));
     const kept = new Set<string>();
     for (const [position, value] of rows.entries()) {
@@ -251,10 +341,17 @@ export abstract class ServiceBase<T extends BaseRecord> {
       kept.add(uuid);
       await service.restoreLineSnapshot(uuid, line, parentId, position, actor);
     }
-    for (const row of active) if (!kept.has(String(row.uuid))) await service.deleteLine(String(row.uuid), parentId, actor);
+    for (const row of active)
+      if (!kept.has(String(row.uuid))) await service.deleteLine(String(row.uuid), parentId, actor);
   }
 
-  async restoreLineSnapshot(uuid: string, input: Values, parentId: number, position: number, actor: Actor) {
+  async restoreLineSnapshot(
+    uuid: string,
+    input: Values,
+    parentId: number,
+    position: number,
+    actor: Actor,
+  ) {
     this.requireLineModule();
     const fields = new Set(Object.keys(this.deps.schema.shape));
     const raw = Object.fromEntries(Object.entries(input).filter(([key]) => fields.has(key)));
@@ -263,7 +360,11 @@ export abstract class ServiceBase<T extends BaseRecord> {
     const id = await this.internalId(uuid, this.db, true);
     if (id === undefined) return;
     const values = { ...split.record, parent_id: parentId, position };
-    const deleted = await this.db.selectFrom(this.repo.table).select("deleted_at").where("uuid", "=", uuid).executeTakeFirst();
+    const deleted = await this.db
+      .selectFrom(this.repo.table)
+      .select("deleted_at")
+      .where("uuid", "=", uuid)
+      .executeTakeFirst();
     if (deleted?.deleted_at) await this.repo.restore(uuid, values, actor);
     else await this.repo.update(uuid, values, actor);
     for (const config of this.deps.lines ?? []) {
@@ -311,7 +412,7 @@ export abstract class ServiceBase<T extends BaseRecord> {
     ) => Promise<R>,
   ): Promise<R> {
     const run = async (trx: MigrationDb) => {
-      const repo = this.deps.repo.withDb(trx);
+      const repo = this.repoFor(actor).withDb(trx);
       const log = async (
         action: "create" | "update" | "delete" | "restore",
         uuid: string,
@@ -333,4 +434,3 @@ export abstract class ServiceBase<T extends BaseRecord> {
     return inTransaction(this.deps.db, run);
   }
 }
-

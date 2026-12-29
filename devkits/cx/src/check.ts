@@ -96,9 +96,22 @@ function tickExpressionPattern(module: Module, field: NonNullable<Module["fields
 }
 
 export function checkApp(root: string, appSlug: string): number {
-  const appRoot = join(root, "apps", appSlug);
+  const appsRoot = join(root, "apps");
+  if (!existsSync(appsRoot)) throw new Error(`App ${appSlug} does not exist.`);
+  const directAppRoot = join(appsRoot, appSlug);
+  const appRoot = existsSync(join(directAppRoot, "cx.app.json"))
+    ? directAppRoot
+    : readdirSync(appsRoot, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => join(appsRoot, entry.name))
+        .find((candidate) => {
+          const candidateConfig = join(candidate, "cx.app.json");
+          if (!existsSync(candidateConfig)) return false;
+          const parsed = JSON.parse(readFileSync(candidateConfig, "utf8")) as { name?: string };
+          return parsed.name === appSlug;
+        });
+  if (!appRoot) throw new Error(`App ${appSlug} does not exist.`);
   const configPath = join(appRoot, "cx.app.json");
-  if (!existsSync(configPath)) throw new Error(`App ${appSlug} does not exist.`);
   const config = JSON.parse(readFileSync(configPath, "utf8")) as { entities: Module[] };
   const modules = config.entities.filter((item) => item.kind === "module");
   const known = new Set(modules.map((item) => item.slug));
@@ -113,6 +126,20 @@ export function checkApp(root: string, appSlug: string): number {
   const rel = (path: string) => relative(root, path).replaceAll("\\", "/");
   const add = (path: string, line: number, rule: string) =>
     issues.push({ file: rel(path), line, rule });
+
+  const deskShell = join(appRoot, "web/src/desks/desk-shell.tsx");
+  if (existsSync(deskShell)) {
+    const lines = readFileSync(deskShell, "utf8").split(/\r?\n/u);
+    const index = lines.findIndex((line) =>
+      /^\s*(?:function\s+greeting\b|(?:const|let)\s+greeting\s*=)/u.test(line),
+    );
+    if (index >= 0)
+      warnings.push({
+        file: rel(deskShell),
+        line: index + 1,
+        rule: "desk-shell has its own greeting; use the shared OverviewTop block",
+      });
+  }
 
   /** Runs a line rule over a file; lines marked `cx-allow:` are listed instead of failing. */
   const scan = (path: string, test: (line: string, index: number) => string | undefined) => {
@@ -215,6 +242,13 @@ export function checkApp(root: string, appSlug: string): number {
         return undefined;
       });
   }
+  const mainFile = join(appRoot, "web/src/main.tsx");
+  if (existsSync(mainFile) && !readFileSync(mainFile, "utf8").includes("<UnsavedChangesGuard"))
+    warnings.push({
+      file: rel(mainFile),
+      line: 0,
+      rule: "forms have no bottom Save and no question before leaving; mount UnsavedChangesGuard around App (docs/04-standards/forms.md)",
+    });
   for (const path of webFiles) {
     const source = readFileSync(path, "utf8");
     if (
@@ -354,6 +388,31 @@ export function checkApp(root: string, appSlug: string): number {
     const moduleText = existsSync(join(apiDir, `${m}.module.ts`))
       ? readFileSync(join(apiDir, `${m}.module.ts`), "utf8")
       : "";
+    if (/\bfirmScoped\s*:\s*true\b/u.test(moduleText)) {
+      const migrationsFile = join(appRoot, "api/src/migrations.ts");
+      const migrationsText = existsSync(migrationsFile) ? readFileSync(migrationsFile, "utf8") : "";
+      if (!/firmScopeMigrations\s*\(\s*appModules\s*\)/u.test(migrationsText))
+        add(migrationsFile, 0, "firm-scoped modules must include firmScopeMigrations(appModules)");
+      if (/\b(?:routes|repository)\s*:/u.test(moduleText))
+        add(
+          join(apiDir, `${m}.module.ts`),
+          0,
+          "firm-scoped modules cannot bypass the shared routes or repository",
+        );
+      for (const path of [
+        join(apiDir, `${m}.service.ts`),
+        join(apiDir, `${m}.routes.ts`),
+        join(apiDir, `${m}.repository.ts`),
+      ]) {
+        scan(path, (line) =>
+          /\b(?:selectFrom|insertInto|updateTable|deleteFrom)\s*\(|\bthis\.(?:db|repo)\b/u.test(
+            line,
+          )
+            ? "firm-scoped module query bypasses the shared scoped repository"
+            : undefined,
+        );
+      }
+    }
     if (module.lineOf && moduleText) {
       if (
         !moduleText.includes('lineOf: "' + module.lineOf + '"') &&
@@ -384,9 +443,17 @@ export function checkApp(root: string, appSlug: string): number {
           "ticks field " + field.name + " must use the generated field.lines() validation",
         );
       if (field.type === "ref") {
-        const contractLine = contractText.split(/\r?\n/u).find((text) => text.trimStart().startsWith(field.name + ":"));
-        if (!contractLine?.includes("field.reference(")) add(contract, 0, `ref field ${field.name} must use field.reference()`);
-        if (!migrationText.includes(`column.reference(${JSON.stringify(field.name)},`)) add(join(apiDir, `${m}.migration.ts`), 0, `ref field ${field.name} must use column.reference()`);
+        const contractLine = contractText
+          .split(/\r?\n/u)
+          .find((text) => text.trimStart().startsWith(field.name + ":"));
+        if (!contractLine?.includes("field.reference("))
+          add(contract, 0, `ref field ${field.name} must use field.reference()`);
+        if (!migrationText.includes(`column.reference(${JSON.stringify(field.name)},`))
+          add(
+            join(apiDir, `${m}.migration.ts`),
+            0,
+            `ref field ${field.name} must use column.reference()`,
+          );
       }
       if (field.type === "lines") {
         const line = contractText
@@ -438,7 +505,8 @@ export function checkApp(root: string, appSlug: string): number {
           if (seen.has(item.slug)) return;
           seen.add(item.slug);
           for (const field of item.fields ?? []) {
-            if (!["lines", "ticks", "image", "images", "file", "ref"].includes(field.type)) continue;
+            if (!["lines", "ticks", "image", "images", "file", "ref"].includes(field.type))
+              continue;
             const configured = new RegExp(
               '\\bname\\s*:\\s*["\x27]' +
                 field.name +
@@ -453,8 +521,15 @@ export function checkApp(root: string, appSlug: string): number {
                 0,
                 field.type + " field " + field.name + " must use the configured UpsertForm field",
               );
-            if (field.type === "ref" && (!formText.includes("searchReference(") || !formText.includes("?ids=")))
-              add(form, 0, `ref lookup page is outdated; rerun cx make module ${appSlug} ${m} with --force`);
+            if (
+              field.type === "ref" &&
+              (!formText.includes("searchReference(") || !formText.includes("?ids="))
+            )
+              add(
+                form,
+                0,
+                `ref lookup page is outdated; rerun cx make module ${appSlug} ${m} with --force`,
+              );
             const input = new RegExp(
               '<(?:input|select|textarea)\\b[^>]*\\bname\\s*=\\s*["\x27]' + field.name + '["\x27]',
               "u",
@@ -476,8 +551,16 @@ export function checkApp(root: string, appSlug: string): number {
         const list = join(appRoot, "web/src/modules", m, "list.page.tsx");
         if (existsSync(list)) {
           const listText = readFileSync(list, "utf8");
-          if (!listText.includes("?ids=") || !listText.includes("Not found") || !listText.includes("No access"))
-            add(list, 0, `ref list page is outdated; rerun cx make module ${appSlug} ${m} with --force`);
+          if (
+            !listText.includes("?ids=") ||
+            !listText.includes("Not found") ||
+            !listText.includes("No access")
+          )
+            add(
+              list,
+              0,
+              `ref list page is outdated; rerun cx make module ${appSlug} ${m} with --force`,
+            );
         }
       }
     }
@@ -572,7 +655,7 @@ export function checkApp(root: string, appSlug: string): number {
   for (const item of issues)
     console.log(`FAIL     ${item.file}${item.line ? `:${item.line}` : ""}  ${item.rule}`);
   console.log(
-    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} migration file(s) not watched${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
+    `${appSlug}: ${modules.length} module(s), ${issues.length} problem(s), ${warnings.length} warning(s)${allowed.length ? `, ${allowed.length} allowed by cx-allow` : ""}.`,
   );
   return issues.length;
 }

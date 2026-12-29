@@ -3,9 +3,18 @@
 ## Version State
 
 Current version: {{VERSION}}
+Release tag: v-{{VERSION}}
+Changelog label: v {{VERSION}}
+Reference: #1
 
-## {{VERSION}} ({{DATE}})
+## v-{{VERSION}}
 
-### Changes
+### [v {{VERSION}}] {{RELEASE_TIMESTAMP}} - Initialize {{APP_NAME}}
 
-- {{CHANGELOG_ENTRY}}
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Created the initial {{APP_NAME}} application from the Codexsun generator.

@@ -3,6 +3,9 @@ import {
   AppSettingsPage,
   Button,
   MainLayout,
+  OverviewTop,
+  ProfilePage,
+  ProfileSaveButton,
   type MainLayoutNavigationSection,
   poweredByLabel,
   UpsertFormSave,
@@ -28,6 +31,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   const page = desk.pages.find((item) => inner === item.path || inner.startsWith(`${item.path}/`));
   // Every desk has Settings (theme, palette, density) from the footer button, even if its menu does not list it.
   const settings = inner === "/settings";
+  const profile = inner === "/profile";
   const route = resolveGeneratedRoute(inner, desk.key);
   const go = (to: string) => () => void navigate({ to: (`${desk.base}${to}` || "/") as never });
 
@@ -40,14 +44,16 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       .map((item) => ({ label: item.label, icon: item.icon, active: item === page, href: `${desk.base}${item.path}` })),
   }));
 
-  const selected = settings ? "Settings" : (page?.label ?? OVERVIEW);
+  const selected = profile ? "Profile" : settings ? "Settings" : (page?.label ?? OVERVIEW);
   const formMode = route?.kind === "form";
   const breadcrumbs = [
     { label: desk.title, href: desk.base || "/" },
-    ...(settings ? [{ label: "Settings" }] : page ? [{ label: page.label }] : []),
+    ...(profile ? [{ label: "Profile" }] : settings ? [{ label: "Settings" }] : page ? [{ label: page.label }] : []),
     ...(formMode && route ? [{ label: route.id ? "Edit" : `New ${route.entity.singular}` }] : []),
   ];
-  const actions = route
+  const actions = profile ? (
+    <ProfileSaveButton saving={auth.busy} />
+  ) : route
     ? formMode
       ? <UpsertFormSave formId={`${route.entity.slug}-form`} />
       : (
@@ -68,6 +74,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       workspaceTitle={OVERVIEW}
       onOverviewSelect={go("")}
       onSettingsSelect={go("/settings")}
+      onProfile={go("/profile")}
       user={{
         name: auth.user?.name ?? "User",
         email: auth.user?.email ?? "",
@@ -81,7 +88,9 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
       versionLabel={`v${__APP_VERSION__}`}
     >
       <WorkspaceCanvas>
-        {settings ? (
+        {profile && auth.user ? (
+          <ProfilePage user={auth.user} onSave={auth.updateProfile} saving={auth.busy} />
+        ) : settings ? (
           <AppSettingsPage />
         ) : route ? (
           formMode ? (
@@ -99,23 +108,21 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   );
 }
 
-function greeting(hour = new Date().getHours()) {
-  return hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-}
-
 /** Overview: greeting by time of day + a random quote of the day from data/quotes.json (new one on each load). */
 function OverviewPage() {
   const { user } = useAuth();
   const [quote] = useState(() => quotes.quotes[Math.floor(Math.random() * quotes.quotes.length)] ?? "");
   return (
-    <section data-cx="desk.overview" className="grid gap-2">
-      <h1 className="text-2xl font-semibold tracking-tight">
-        {greeting()}, {user?.name ?? "User"}
-      </h1>
-      <p data-cx="desk.quote" className="text-sm text-muted-foreground">
-        {quote}
-      </p>
-    </section>
+    <OverviewTop
+      name={user?.name ?? "User"}
+      subtitle={quote}
+      counters={[
+        { id: "waiting", label: "Waiting", value: null, tone: "waiting" },
+        { id: "stuck", label: "Stuck", value: null, tone: "stuck" },
+        { id: "working", label: "Working now", value: null, tone: "working" },
+        { id: "done", label: "Done today", value: null, tone: "done" },
+      ]}
+    />
   );
 }
 

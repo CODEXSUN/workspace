@@ -2,11 +2,13 @@
 
 ## Version State
 
-Current version: 1.0.1
+Current version: 2.0.6
 
-Release tag: v-1.0.1
+Release tag: v-2.0.6
 
-Changelog label: v 1.0.1
+Changelog label: v 2.0.6
+
+Reference: #2.0.6
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -19,6 +21,95 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.6
+
+### [v 2.0.6] 2026-12-29 5:17 pm - Audit initial app schemas without a prior release marker
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.6.
+- Audit an app's first release from its initial committed tree when no accepted release marker exists (T637).
+- Include initial migrations and module registries in automatic database-change detection; later releases check only their own intervals.
+- Keep undeclared schema changes, malformed changelogs and divergent accepted history blocked. An unmarked later main version is not silently trusted as a release boundary.
+
+## v-2.0.5
+
+### [v 2.0.5] 2026-12-29 10:25 am - Lock LogicX3S workspace routing dependencies
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.5.
+- Register the existing LogicX3S workspace importer and pin its React Query and React Router dependencies to the checked resolved versions (T549).
+- Keep unrelated local lockfile edits outside the release; no application data or schema changes.
+
+## v-2.0.4
+
+### [v 2.0.4] 2026-12-28 4:22 pm - Release checker task and registry evidence
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.4.
+- Release history distinguishes hash-prefixed task commits from release candidates using package-version and changelog evidence. Database changes in task commits remain part of the next release interval.
+- Valid `cx.app.json` files without an `entities` field use an empty module registry for database-change checks; malformed configs and explicit invalid registries still fail closed.
+
+## v-2.0.3
+
+### [v 2.0.3] 2026-12-28 2:07 pm - Database release audit across releases
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.3.
+- Database version checks audit each release since accepted main and pending changes, so a later release cannot hide an earlier migration change marked as No.
+- Fully documented retirement of the local API can pass only when the target has no active server, migration/module registry, or registered modules; active migration, schema, and registry changes remain detected.
+- Missing or divergent accepted release history now fails closed.
+
+## v-2.0.2
+
+### [v 2.0.2] 2026-12-28 11:25 am - Hide unsupported password reset links in generated apps
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.2.
+- Generated apps omit an unsupported password-reset URL, so shared LoginPage hides the dead Forgot password link (T505).
+- Keep existing sign-in behavior and shared opt-in recovery settings; no reset function, account change or database update is added.
+
+## v-2.0.1
+
+### [v 2.0.1] 2026-12-28 6:06 am - Align root release tooling
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.1.
+- Numbering starts again; before: 1.0.1.
+- Version updates stay inside the owning repository and leave independent checkouts, worktrees and templates alone.
+- Check root and nested app, Tauri and Cargo versions; update local Cargo lock entries and inherited workspace versions together.
+- Preserve paths with spaces and renames, refuse private files, and stop safely on conflicting remote changes before any push.
+- Resolve the LogicX3S folder through its existing app ID without renaming modules or changing rights (T464).
 
 ## v-1.0.1
 

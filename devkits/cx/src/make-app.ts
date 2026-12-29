@@ -110,7 +110,7 @@ export async function makeApp(
     USAGE:
       "Copy .env.example to .env, then run `pnpm dev` from this app directory (API + web on one port).",
     DATE: new Date().toISOString().slice(0, 10),
-    CHANGELOG_ENTRY: "Created from the Codexsun app generator.",
+    RELEASE_TIMESTAMP: releaseTimestamp(),
   };
   const plan = new Map<string, string>();
   for (const file of await walk(join(templateRoot, "app"))) {
@@ -170,4 +170,14 @@ export async function makeApp(
   if (!/^\s*- apps\/\*/mu.test(workspace))
     plan.set(workspacePath, `${workspace.trimEnd()}\n  - apps/*\n`);
   await writePlan(plan, options.dryRun, options.force, join(appRoot, ".cx/generated.json"));
+  if (!existing) console.log(`First commit subject: #1 - Initialize ${values.APP_NAME}`);
+}
+
+function releaseTimestamp(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hour = date.getHours();
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${year}-${month}-${day} ${hour % 12 || 12}:${minute} ${hour >= 12 ? "pm" : "am"}`;
 }

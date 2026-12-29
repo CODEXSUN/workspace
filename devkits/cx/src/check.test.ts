@@ -120,6 +120,26 @@ test("check requires shared print components and rejects local print styles", ()
   }
 });
 
+test("check requires firm migrations and rejects direct firm-scoped module queries", () => {
+  const f = fixture();
+  try {
+    f.put(
+      "api/src/modules/request/request.module.ts",
+      "export const request = { firmScoped: true };\n",
+    );
+    f.put("api/src/migrations.ts", "export const migrations = { ...appMigrations };\n");
+    f.put(
+      "api/src/modules/request/request.service.ts",
+      "const rows = await this.db.selectFrom('requests').selectAll();\n",
+    );
+    const result = f.check();
+    assert.match(result.logs, /firmScopeMigrations\(appModules\)/u);
+    assert.match(result.logs, /firm-scoped module query bypasses the shared scoped repository/u);
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check fails while a migration remains marked as a draft", () => {
   const f = fixture();
   try {
@@ -147,6 +167,24 @@ test("check accepts nested lines and standalone tick references", () => {
   }
 });
 
+test("check warns when a desk shell keeps its own greeting function", () => {
+  const f = fixture();
+  try {
+    f.put(
+      "web/src/desks/desk-shell.tsx",
+      "function greeting(hour = new Date().getHours()) { return hour < 12 ? 'Good morning' : 'Good evening'; }",
+    );
+    const result = f.check();
+    assert.equal(result.count, 0);
+    assert.match(
+      result.logs,
+      /WARN\s+apps\/demo\/web\/src\/desks\/desk-shell\.tsx\s+desk-shell has its own greeting/u,
+    );
+  } finally {
+    f.cleanup();
+  }
+});
+
 test("check rejects app-owned WorkspaceCanvas and list-page widths", () => {
   const f = fixture();
   try {
@@ -156,7 +194,7 @@ test("check rejects app-owned WorkspaceCanvas and list-page widths", () => {
     assert.match(result.logs, /WorkspaceCanvas width must use the shared default/u);
     assert.match(result.logs, /list-page width must come from the shared WorkspaceCanvas/u);
 
-    f.put("web/src/desks/desk.tsx", '<WorkspaceCanvas />');
+    f.put("web/src/desks/desk.tsx", "<WorkspaceCanvas />");
     f.put("web/src/modules/request/list.css", '[data-cx="list-page"] { display: grid; }');
     assert.equal(f.check().count, 0);
   } finally {
@@ -247,6 +285,18 @@ test("check tells older ref pages to regenerate", () => {
     assert.match(result.logs, /ref list page is outdated; rerun cx make module/u);
   } finally {
     f.cleanup();
+  }
+});
+
+test("check resolves an app ID when its folder has a different name", () => {
+  const root = mkdtempSync(join(tmpdir(), "cx-check-renamed-folder-"));
+  const appRoot = join(root, "apps", "logicx3s");
+  mkdirSync(appRoot, { recursive: true });
+  writeFileSync(join(appRoot, "cx.app.json"), JSON.stringify({ name: "logic3s", entities: [] }));
+  try {
+    assert.equal(checkApp(root, "logic3s"), 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
