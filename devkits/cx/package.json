@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "node --test src/*.test.ts"
+    "test": "node --test src/*.test.ts",
+    "test:ui-focus-browser": "node tests/upsert-form-focus.browser.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.0.0",
