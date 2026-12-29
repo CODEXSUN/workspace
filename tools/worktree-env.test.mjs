@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import {
   allocatePort, allocatePortPair, createWorktreeEnv, databaseName, envEntries, hasFixedWebPort, planEnv, portAvailable,
+  mergeLocalDatabaseAccess, safeFallbackEnv,
 } from "./worktree-env.mjs";
 
 const free = async () => true;
@@ -56,6 +57,31 @@ test("existing files are never overwritten and files without a database still ge
     assert.equal((await createWorktreeEnv(source, other, "demo", new Set(), free)).kind, "created");
     assert.equal(readFileSync(other, "utf8"), "# Set a private BACKUP_DIR before running backups\n# no database\nPORT=20000\nBACKUP_DIR=\n");
   } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("worktree env uses the example and overlays only local database access", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worktree-env-safe-"));
+  try {
+    const example = join(dir, ".env.example"), local = join(dir, ".env"), target = join(dir, "target.env");
+    writeFileSync(example, "DB_HOST=example\nDB_PORT=3306\nDB_USER=example\nDB_PASSWORD=\nDB_NAME=app_dev\nPORT=5050\nSA_PASSWORD=\nSERVICE_TOKEN=\n");
+    writeFileSync(local, 'DB_HOST=127.0.0.1\nDB_PORT=3306\nDB_USER=local-user\nDB_PASSWORD="local#db"\nDB_NAME=app_dev\nSA_PASSWORD=main-secret\nSERVICE_TOKEN=main-token\n');
+    const result = await createWorktreeEnv(example, target, "safe", new Set(), free, local);
+    assert.equal(result.kind, "created");
+    const text = readFileSync(target, "utf8");
+    assert.match(text, /DB_HOST="127\.0\.0\.1"/);
+    assert.match(text, /DB_USER="local-user"/);
+    assert.match(text, /DB_PASSWORD="local#db"/);
+    assert.match(text, /SA_PASSWORD=\n/);
+    assert.match(text, /SERVICE_TOKEN=\n/);
+    assert.doesNotMatch(text, /main-secret|main-token/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("repos without an example retain only safe local settings", () => {
+  const text = safeFallbackEnv("DB_HOST=localhost\nDB_USER=dev\nDB_PASSWORD=pw\nDB_NAME=app_dev\nAPI_PORT=5000\nJWT_SECRET=main-secret\nSERVICE_TOKEN=main-token\nADMIN_PASSWORD=main-admin\n");
+  assert.match(text, /DB_PASSWORD="pw"/);
+  assert.match(text, /API_PORT="5000"/);
+  assert.doesNotMatch(text, /main-secret|main-token|main-admin/);
 });
 
 test("detects a port held by a running server", async () => {

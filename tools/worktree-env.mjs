@@ -43,6 +43,46 @@ export function rewriteEnv(text, values, ports) {
   });
 }
 
+const localDatabaseKeys = ["DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD"];
+const safeFallbackKeys = new Set([
+  ...localDatabaseKeys, "DB_NAME", "PORT", "API_PORT", "WEB_PORT", "HOST", "APP_NAME", "LOG_LEVEL", "NODE_ENV",
+  "DEV_ACTOR", "QUEUE", "BACKUP_DIR", "OVERDUE_REPORT_MINUTES", "OVERDUE_QUESTION_MINUTES",
+  "SMALL_WORK_REMINDERS", "LIVE_UNTOUCHED_ENABLED", "CODITZ_IMERGE_MERGE",
+]);
+function encodedEnvValue(value) {
+  return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+}
+function setEnvValue(text, key, value) {
+  let found = false;
+  const updated = text.replace(assignment, (line, prefix, name, _raw, suffix, end) => {
+    if (name !== key) return line;
+    found = true;
+    return `${prefix}${encodedEnvValue(value)}${suffix}${end}`;
+  });
+  if (found) return updated;
+  const newline = text.includes("\r\n") ? "\r\n" : "\n";
+  return `${updated}${updated && !updated.endsWith("\n") ? newline : ""}${key}=${encodedEnvValue(value)}${newline}`;
+}
+
+/** Start from the tracked example; copy only local DB credentials from an untracked .env. */
+export function mergeLocalDatabaseAccess(example, localEnv) {
+  const entries = envEntries(localEnv);
+  let result = example;
+  for (const key of localDatabaseKeys) if (entries.has(key)) result = setEnvValue(result, key, entries.get(key).value);
+  return result;
+}
+
+/** Repos without an example get an allowlisted local template, never copied tokens or app passwords. */
+export function safeFallbackEnv(localEnv) {
+  const entries = envEntries(localEnv);
+  const lines = [];
+  for (const [key, { value }] of entries) {
+    if (!safeFallbackKeys.has(key) || (/(?:token|secret|password|api[_-]?key)/i.test(key) && key !== "DB_PASSWORD")) continue;
+    lines.push(`${key}=${encodedEnvValue(value)}`);
+  }
+  return lines.length ? `${lines.join("\n")}\n` : "";
+}
+
 export function configuredPorts(entries) {
   return PORT_KEYS.flatMap(key => {
     const value = entries.get(key)?.value;
@@ -110,10 +150,15 @@ export async function planEnv(text, mainName, worktree, used, available = portAv
 }
 
 /** Copy once. An existing file is inspected for a shared database and left intact. */
-export async function createWorktreeEnv(source, target, worktree, used, available = portAvailable) {
+export async function createWorktreeEnv(source, target, worktree, used, available = portAvailable, localPath) {
   if (!existsSync(source)) return { kind: "missing" };
-  const original = readFileSync(source, "utf8");
-  const main = envEntries(original).get("DB_NAME")?.value;
+  const sourceText = readFileSync(source, "utf8");
+  const localText = localPath && existsSync(localPath) ? readFileSync(localPath, "utf8") : sourceText;
+  const isExample = source.endsWith(".env.example");
+  const original = isExample
+    ? mergeLocalDatabaseAccess(sourceText, localText)
+    : source.endsWith(".env") ? safeFallbackEnv(sourceText) : sourceText;
+  const main = envEntries(localText).get("DB_NAME")?.value ?? envEntries(sourceText).get("DB_NAME")?.value;
   const existing = () => {
     const entry = envEntries(readFileSync(target, "utf8")).get("DB_NAME");
     return { kind: "existing", shared: Boolean(entry && main && entry.value.toLowerCase() === main.toLowerCase()), entry };
