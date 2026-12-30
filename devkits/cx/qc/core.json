@@ -1,0 +1,35 @@
+{
+  "version": "1.0.4",
+  "brand": "Core",
+  "home": { "user": "/app", "admin": "/admin" },
+  "pages": [
+    { "path": "/app", "role": "user" },
+    { "path": "/admin", "role": "admin" },
+    { "path": "/app/country", "role": "user" },
+    { "path": "/app/state", "role": "user" }
+  ],
+  "form": {
+    "path": "/app/country/new",
+    "listPath": "/app/country",
+    "role": "user",
+    "apiPath": "/api/country",
+    "recordTextField": "name",
+    "fields": [
+      { "name": "code", "value": "QC{run}" },
+      { "name": "name", "value": "QC Country {run}" }
+    ],
+    "lookup": {
+      "path": "/app/state/new",
+      "label": "Country",
+      "query": "QC Country {run}",
+      "selected": "QC Country {run}"
+    }
+  },
+  "list": {
+    "path": "/app/country",
+    "searchSelector": "input[placeholder*='Search' i]",
+    "sortLabel": "Name",
+    "nextLabel": "Next page",
+    "emptyText": "No"
+  }
+}

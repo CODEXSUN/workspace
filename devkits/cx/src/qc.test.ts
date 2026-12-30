@@ -1,0 +1,30 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { parseQcEnv, readLivePorts, requireTestDatabase, validateQcTarget } from "./qc.ts";
+
+test("QC target accepts only explicit loopback test origins outside live ports", () => {
+  assert.equal(validateQcTarget("http://127.0.0.1:5191", new Set([5091])).port, "5191");
+  assert.throws(() => validateQcTarget("http://localhost:5191", new Set()), /127\.0\.0\.1/u);
+  assert.throws(() => validateQcTarget("https://127.0.0.1:5191", new Set()), /127\.0\.0\.1/u);
+  assert.throws(() => validateQcTarget("http://127.0.0.1:5091", new Set([5091])), /live app port/u);
+  assert.throws(() => validateQcTarget("http://127.0.0.1:5191/app", new Set()), /explicit port/u);
+});
+
+test("QC reads only local port numbers from the app registry", () => {
+  const root = mkdtempSync(join(tmpdir(), "cx-qc-ports-"));
+  try {
+    const path = join(root, "apps.json");
+    writeFileSync(path, JSON.stringify([{ port: 5091 }, { port: 5053, entrance: { port: 5099 } }]));
+    assert.deepEqual([...readLivePorts(path)].sort((a, b) => a - b), [5053, 5091, 5099]);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
+test("QC requires a test database and parses private test logins without output", () => {
+  const env = parseQcEnv('DB_NAME="core_qc_test"\nUSER_EMAIL=user@example.test\nUSER_PASSWORD="literal#test"\n');
+  assert.equal(requireTestDatabase(env.get("DB_NAME") ?? ""), "core_qc_test");
+  assert.equal(env.get("USER_PASSWORD"), "literal#test");
+  assert.throws(() => requireTestDatabase("core_base_dev"), /end in _test/u);
+});
