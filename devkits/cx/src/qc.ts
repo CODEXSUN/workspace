@@ -333,7 +333,7 @@ export async function waitForQcEntryState(page: Page, timeout = 12_000): Promise
       return Boolean(element?.getClientRects().length);
     };
     return visible('[data-cx="login-page"]') || visible('[data-cx="overview-top"]');
-  }, { timeout });
+  }, undefined, { timeout });
   return await page.locator('[data-cx="login-page"]').isVisible().catch(() => false) ? "login" : "overview";
 }
 

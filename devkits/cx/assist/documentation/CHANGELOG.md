@@ -2,13 +2,15 @@
 
 ## Version State
 
-Current version: 1.0.3
+Current version: 1.0.4
 
-## Unreleased
+## 1.0.4 (30 Dec 2026)
 
 ### Changes
 
 - `cx check` verifies firm-scoped modules use generated firm migrations and flags direct repository/query bypasses.
+- QC waits for a hydrated login or overview marker, preserves redacted auth/navigation diagnostics, and returns a failing exit code when a selected check fails.
+- Core 1.0.5 QC11 visits all four configured pages on its held test copy.
 
 ## 1.0.3 (26 Dec 2026)
 

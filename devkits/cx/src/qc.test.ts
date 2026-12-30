@@ -81,6 +81,7 @@ test("QC waits for the login marker after app hydration", async () => {
   try {
     const page = await browser.newPage();
     await page.setContent("<main></main>");
+    await assert.rejects(waitForQcEntryState(page, 100), /Timeout 100ms exceeded/u);
     const state = waitForQcEntryState(page, 1_000);
     await page.waitForTimeout(25);
     await page.locator("main").evaluate((element) => element.insertAdjacentHTML("beforeend", '<div data-cx="login-page">Sign in</div>'));
