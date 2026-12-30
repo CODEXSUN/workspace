@@ -121,10 +121,15 @@ async function run() {
     return;
   }
   if (positional[0] === "qc" && positional[1]) {
-    const urlAt = positional.indexOf("--url", 2);
-    const url = urlAt >= 0 ? positional[urlAt + 1] : undefined;
+    const args = process.argv.slice(2);
+    const rawUrlAt = args.indexOf("--url");
+    const url = rawUrlAt >= 0 ? args[rawUrlAt + 1] : undefined;
     if (!url) fail("cx qc requires --url http://127.0.0.1:<port>.");
-    return runQc(root, slug(positional[1]), url);
+    const onlyAt = args.indexOf("--only");
+    const only = onlyAt >= 0 ? args[onlyAt + 1] : undefined;
+    if (onlyAt >= 0 && (!only || !["QC01", "QC02", "QC03", "QC04", "QC05", "QC06", "QC09", "QC10", "QC11"].includes(only)))
+      fail("--only must name one QC check, such as QC03.");
+    return runQc(root, slug(positional[1]), url, only as Parameters<typeof runQc>[3]);
   }
   if (positional[0] === "measure" && positional[1]) {
     const args = positional.slice(2);

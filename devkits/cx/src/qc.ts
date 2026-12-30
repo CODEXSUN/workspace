@@ -59,6 +59,49 @@ export function requireTestDatabase(name: string) {
   return name;
 }
 
+const writableFormControls = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, [role="combobox"], [role="switch"]';
+
+export async function checkFormKeyboard(page: Page) {
+  const form = page.locator('[data-cx="upsert-form"]');
+  const controls = await form.locator(writableFormControls).evaluateAll((elements) => elements.flatMap((element, index) => {
+    const control = element as HTMLInputElement;
+    const style = getComputedStyle(control);
+    if (!control.getClientRects().length || style.visibility === "hidden" || style.display === "none" ||
+      control.disabled || control.readOnly || control.getAttribute("aria-disabled") === "true" || control.getAttribute("aria-readonly") === "true") return [];
+    const label = control.labels?.[0]?.innerText.trim() || control.getAttribute("aria-label") || control.getAttribute("name") || control.getAttribute("placeholder") || control.getAttribute("id") || `control ${index + 1}`;
+    return [{ index, label }];
+  }));
+  const save = form.getByRole("button", { name: /^Save\b/iu }).first();
+  if (!controls.length) return { pass: false, proof: "No visible, enabled, writable controls found in the upsert form." };
+  const activeLabel = async () => form.evaluate((element) => {
+    const active = document.activeElement;
+    if (!active || !element.contains(active)) return "outside the form";
+    const control = active as HTMLInputElement;
+    return control.labels?.[0]?.innerText.trim() || control.getAttribute("aria-label") || control.getAttribute("name") || control.getAttribute("placeholder") || control.id || (active instanceof HTMLButtonElement ? active.innerText.trim() : "") || active.tagName;
+  });
+  const focused = await form.locator(writableFormControls).nth(controls[0]!.index).evaluate((control) => control === document.activeElement);
+  if (!focused) return { pass: false, proof: `${controls[0]!.label} was not focused first (focus started on ${await activeLabel()}).` };
+  for (let index = 0; index < controls.length; index++) {
+    const current = controls[index]!;
+    const next = controls[index + 1];
+    const expected = next ? form.locator(writableFormControls).nth(next.index) : save;
+    await form.locator(writableFormControls).nth(current.index).press("Enter");
+    const moved = await expected.evaluate(async (element) => {
+      const deadline = performance.now() + 500;
+      while (performance.now() <= deadline) {
+        if (element === document.activeElement) return true;
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      }
+      return element === document.activeElement;
+    }).catch(() => false);
+    if (!moved) {
+      const actual = await activeLabel();
+      return { pass: false, proof: `Enter on ${current.label} ${actual === current.label ? "stayed on" : "stopped at"} ${actual}; expected ${next?.label ?? "Save"}.` };
+    }
+  }
+  return { pass: true, proof: `Enter advanced through ${controls.length} visible form controls in page order and reached Save.` };
+}
+
 export function readLivePorts(path = "D:\\cx-app\\apps.json") {
   if (!existsSync(path)) throw new Error("Live app port list is missing; refusing to run without it.");
   const records = JSON.parse(readFileSync(path, "utf8")) as Array<{ port?: number; entrance?: { port?: number } }>;
@@ -122,7 +165,7 @@ function formControl(page: Page, field: NonNullable<QcConfig["form"]>["fields"][
     : page.locator(`[name="${field.name}"]`).first();
 }
 
-export async function runQc(root: string, app: string, rawUrl: string) {
+export async function runQc(root: string, app: string, rawUrl: string, only?: CheckId) {
   const config = readConfig(root, app);
   const appRoot = join(root, "apps", app);
   const envPath = join(appRoot, ".env");
@@ -159,7 +202,8 @@ export async function runQc(root: string, app: string, rawUrl: string) {
     for (const source of broken) errors.push(`broken image: ${source}`);
   };
 
-  for (const id of CHECKS) {
+  const selectedChecks = only ? [only] : CHECKS;
+  for (const id of selectedChecks) {
     const reason = config.notNeeded?.[id];
     if (reason) result(id, "Not needed", reason);
     else result(id, "By eye", "No automated proof configured yet.");
@@ -167,6 +211,8 @@ export async function runQc(root: string, app: string, rawUrl: string) {
   const browser = await chromium.launch({ headless: true });
   try {
     const addressErrors: string[] = [];
+    const runAddressChecks = selectedChecks.some((id) => ["QC01", "QC02", "QC09", "QC10"].includes(id));
+    if (runAddressChecks) {
     for (const role of ["user", "admin"] as const) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
@@ -237,12 +283,13 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         addressErrors.push(`${role}: ${message}`);
       } finally { await context.close(); }
     }
-    result("QC01", addressErrors.length ? "Fail" : "Pass", addressErrors.length ? addressErrors.join("; ") : "user/admin routes, direct addresses and Back stayed on their paths");
-    if (!config.notNeeded?.QC02) result("QC02", refreshFailures.length ? "Fail" : "Pass", refreshFailures.length ? refreshFailures.join("; ") : "10 refreshes showed no sign-in form or empty shell frames");
-    if (!config.notNeeded?.QC09) result("QC09", metadataFailures.length ? "Fail" : "Pass", metadataFailures.length ? metadataFailures.join("; ") : `brand title and icon checked on ${config.pages.length} configured pages`);
-    if (!config.notNeeded?.QC10) result("QC10", layoutFailures.length ? "Fail" : "Pass", layoutFailures.length ? layoutFailures.join("; ") : "configured pages fit at 1440px and 375px");
+    }
+    if (selectedChecks.includes("QC01")) result("QC01", addressErrors.length ? "Fail" : "Pass", addressErrors.length ? addressErrors.join("; ") : "user/admin routes, direct addresses and Back stayed on their paths");
+    if (selectedChecks.includes("QC02") && !config.notNeeded?.QC02) result("QC02", refreshFailures.length ? "Fail" : "Pass", refreshFailures.length ? refreshFailures.join("; ") : "10 refreshes showed no sign-in form or empty shell frames");
+    if (selectedChecks.includes("QC09") && !config.notNeeded?.QC09) result("QC09", metadataFailures.length ? "Fail" : "Pass", metadataFailures.length ? metadataFailures.join("; ") : `brand title and icon checked on ${config.pages.length} configured pages`);
+    if (selectedChecks.includes("QC10") && !config.notNeeded?.QC10) result("QC10", layoutFailures.length ? "Fail" : "Pass", layoutFailures.length ? layoutFailures.join("; ") : "configured pages fit at 1440px and 375px");
 
-    if (config.form) {
+    if (config.form && selectedChecks.some((id) => ["QC03", "QC04", "QC05", "QC06"].includes(id))) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
       try {
@@ -258,28 +305,17 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         await signIn(page, base, config.form.role, env, config.home[config.form.role]);
         await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
         await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
-        try {
-          const first = config.form.fields[0];
-          const focused = first ? await formControl(page, first).evaluate((control) => control === document.activeElement) : false;
-          let keyboardOk = focused;
-          for (let index = 0; index < config.form.fields.length - 1; index++) {
-            const current = config.form.fields[index];
-            const next = config.form.fields[index + 1];
-            if (!current || !next) continue;
-            await formControl(page, current).press("Enter");
-            keyboardOk &&= await formControl(page, next).evaluate((control) => control === document.activeElement);
+        if (selectedChecks.includes("QC03")) {
+          try {
+            const keyboard = await checkFormKeyboard(page);
+            result("QC03", keyboard.pass ? "Pass" : "Fail", keyboard.proof);
+            await capture(page, config.form.path);
+          } catch (error) {
+            const message = error instanceof Error ? error.message.split("\n")[0] : "keyboard check failed";
+            result("QC03", "Fail", `form focus or Enter check failed: ${message}`);
           }
-          const lastField = config.form.fields.at(-1);
-          if (lastField) {
-            await formControl(page, lastField).press("Enter");
-            const saveInForm = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
-            keyboardOk &&= await saveInForm.evaluate((button) => button === document.activeElement).catch(() => false);
-          }
-          result("QC03", keyboardOk ? "Pass" : "Fail", keyboardOk ? "first input focused and Enter advanced through configured fields" : "focus or Enter order did not match configured form fields");
-        } catch (error) {
-          const message = error instanceof Error ? error.message.split("\n")[0] : "keyboard check failed";
-          result("QC03", "Fail", `form focus or Enter check failed: ${message}`);
         }
+        if (selectedChecks.some((id) => ["QC04", "QC05", "QC06"].includes(id))) {
         await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
         await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
         await capture(page, config.form.path);
@@ -374,6 +410,7 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           result("QC06", "Pass", "ordering changed, next page changed rows, and search showed the empty-state message");
           await capture(page, config.list.path);
         }
+        }
 
       } catch (error) {
         const message = error instanceof Error ? error.message : "form check failed";
@@ -383,8 +420,8 @@ export async function runQc(root: string, app: string, rawUrl: string) {
     }
   } finally { await browser.close(); }
 
-  if (errors.length && !config.notNeeded?.QC11) result("QC11", "Fail", `${errors.length} browser error(s); see JSON evidence`);
-  else if (!config.notNeeded?.QC11) result("QC11", "Pass", "no console errors, page errors, failed requests, or broken images observed");
+  if (selectedChecks.includes("QC11") && errors.length && !config.notNeeded?.QC11) result("QC11", "Fail", `${errors.length} browser error(s); see JSON evidence`);
+  else if (selectedChecks.includes("QC11") && !config.notNeeded?.QC11) result("QC11", "Pass", "no console errors, page errors, failed requests, or broken images observed");
   const latest = new Map<CheckId, CheckResult>();
   for (const item of results) latest.set(item.id, item);
   const report = { app, version: config.version, target: base.origin, databaseTestSuffix: true, checks: [...latest.values()], screenshots, errors };

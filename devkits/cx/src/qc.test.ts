@@ -3,7 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { parseQcEnv, readLivePorts, requireTestDatabase, validateQcTarget } from "./qc.ts";
+import { chromium } from "playwright";
+import { checkFormKeyboard, parseQcEnv, readLivePorts, requireTestDatabase, validateQcTarget } from "./qc.ts";
 
 test("QC target accepts only explicit loopback test origins outside live ports", () => {
   assert.equal(validateQcTarget("http://127.0.0.1:5191", new Set([5091])).port, "5191");
@@ -29,4 +30,19 @@ test("QC requires a test database and parses private test logins without output"
   assert.equal(env.get("ADMIN_EMAIL"), "admin@example.test");
   assert.equal(env.get("ADMIN_PASSWORD"), "adminpass");
   assert.throws(() => requireTestDatabase("core_base_dev"), /end in _test/u);
+});
+
+test("QC03 fails a made-up form when Enter skips a control", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(`<form data-cx="upsert-form">
+      <label>First <input name="first" autofocus onkeydown="if(event.key==='Enter'){event.preventDefault();document.querySelector('[type=submit]').focus()}"></label>
+      <label>Middle <input name="middle"></label>
+      <button type="submit">Save</button>
+    </form>`);
+    const result = await checkFormKeyboard(page);
+    assert.equal(result.pass, false);
+    assert.match(result.proof, /Enter on First stopped at Save; expected Middle/u);
+  } finally { await browser.close(); }
 });
