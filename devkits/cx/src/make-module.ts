@@ -53,16 +53,16 @@ export async function moduleRegistry(appRoot: string, appSlug: string, config: A
     MODULE_IMPORTS: modules
       .map((item) =>
         [
-          `import { ${camel(item.slug)}Migration } from "./${item.slug}/${item.slug}.migration.ts";`,
+          `import { ${camel(item.slug)}Migration } from "./${item.group ? `${item.group}/` : ""}${item.slug}/${item.slug}.migration.ts";`,
           ...later(item).map(
             ({ name, alias }) =>
-              `import { migration as ${alias} } from "./${item.slug}/migrations/${name}.ts";`,
+              `import { migration as ${alias} } from "./${item.group ? `${item.group}/` : ""}${item.slug}/migrations/${name}.ts";`,
           ),
           ...(!item.lineOf
-            ? [`import { ${camel(item.slug)}Module } from "./${item.slug}/${item.slug}.module.ts";`]
+            ? [`import { ${camel(item.slug)}Module } from "./${item.group ? `${item.group}/` : ""}${item.slug}/${item.slug}.module.ts";`]
             : []),
           ...(!item.lineOf
-            ? [`import { ${camel(item.slug)}Seed } from "./${item.slug}/${item.slug}.seed.ts";`]
+            ? [`import { ${camel(item.slug)}Seed } from "./${item.group ? `${item.group}/` : ""}${item.slug}/${item.slug}.seed.ts";`]
             : []),
         ].join("\n"),
       )
@@ -102,11 +102,15 @@ export async function makeModule(
     tabs?: string;
     columns?: 1 | 2;
     unique?: string[];
+    group?: string;
+    reservedDefault?: boolean;
   },
   parsedFields?: Field[],
 ) {
   const appSlug = slug(appName);
   const entitySlug = slug(entityName);
+  if (options.group && !/^[a-z][a-z0-9]*(?:\/[a-z][a-z0-9]*)*$/u.test(options.group))
+    fail("--group must be a lowercase path such as common/location.");
   const appRoot = join(root, "apps", appSlug);
   const configPath = join(appRoot, "cx.app.json");
   if (!existsSync(configPath))
@@ -191,6 +195,8 @@ export async function makeModule(
   const singular = singularName(entitySlug);
   const entity: EntityConfig = {
     slug: entitySlug,
+    ...(options.group ? { group: options.group } : priorEntity?.group ? { group: priorEntity.group } : {}),
+    ...(options.reservedDefault || priorEntity?.reservedDefault ? { reservedDefault: true } : {}),
     label: title(entitySlug),
     singular: title(singular),
     fields,
@@ -334,6 +340,11 @@ export async function makeModule(
     MODULE_LINES: lines.mounts ? `\n  lines: [${lines.mounts}],` : "",
     LINE_OF: lineOf ? `\n  lineOf: ${JSON.stringify(lineOf)},` : "",
     MODULE_DEFAULTS: lineOf ? "" : '\n  defaults: { user: ["view", "create", "update"] },',
+    ENTITY_PATH: `${entity.group ? `${entity.group}/` : ""}${entitySlug}`,
+    MODULE_RESERVED_DEFAULT: options.reservedDefault || priorEntity?.reservedDefault ? "  reservedDefault: true," : "",
+    DEFAULT_ROW_IMPORT: "",
+    DEFAULT_ROW_OPTION: options.reservedDefault || priorEntity?.reservedDefault ? `, { defaultRow: ${JSON.stringify({ uuid: "default1", ...Object.fromEntries(fields.map((field) => [field.name, field.type === "ref" ? "default1" : field.type === "number" || field.type === "decimal" ? 0 : "-"])) })} }` : "",
+    LIST_RESERVED_DEFAULT: options.reservedDefault || priorEntity?.reservedDefault ? "reservedDefault" : "",
     TICK_CREATES: lines.tickCreates,
     TICK_DROPS: lines.tickDrops,
     MIGRATION_COLUMNS: [
@@ -432,7 +443,7 @@ export async function makeModule(
       ? `\n${lists.map((list) => `export const ${list.name} = [${list.values.map((v) => JSON.stringify(v)).join(", ")}] as const;`).join("\n")}\n`
       : "",
     MIGRATION_IMPORTS: listNames.length
-      ? `\nimport { ${listNames.join(", ")} } from "@${appSlug}/shared/${entitySlug}";`
+      ? `\nimport { ${listNames.join(", ")} } from "@${appSlug}/shared/${entity.group ? `${entity.group}/` : ""}${entitySlug}";`
       : "",
     FORM_IMPORTS: listNames.length ? `, ${listNames.join(", ")}` : "",
     TO_OPTIONS_IMPORT: listNames.length ? `import { toOptions } from "@codexsun/contracts";\n` : "",
@@ -525,18 +536,19 @@ export async function makeModule(
     const source = name === "migration" && options.table ? "migration-extend" : name;
     if (lineOf && (name === "web-api" || name === "list-page" || name === "form-page")) continue;
     plan.set(
-      join(appRoot, out.replaceAll("<m>", entitySlug)),
+      join(appRoot, out.replaceAll("<m>", entitySlug).replace(/^(shared|api\/src\/modules|web\/src\/modules)\//u, `$1/${entity.group ? `${entity.group}/` : ""}`)),
       await stub(appRoot, "module", source, values),
     );
   }
   // Extra routes: made once, then the file is yours (never replaced).
-  const routesFile = join(appRoot, "api/src/modules", entitySlug, `${entitySlug}.routes.ts`);
+  const modulePath = `${entity.group ? `${entity.group}/` : ""}${entitySlug}`;
+  const routesFile = join(appRoot, "api/src/modules", modulePath, `${entitySlug}.routes.ts`);
   if (withRoutes && !existsSync(routesFile))
     plan.set(routesFile, await stub(appRoot, "module", "routes", values));
   const repositoryFile = join(
     appRoot,
     "api/src/modules",
-    entitySlug,
+    modulePath,
     `${entitySlug}.repository.ts`,
   );
   if (withRepository && !existsSync(repositoryFile))
@@ -569,6 +581,6 @@ export async function makeModule(
   }
   if (!options.dryRun)
     console.log(
-      `module ${entitySlug}: table ${values.TABLE}${options.table ? " (existing)" : ""}, API /api/${entitySlug} (permissions ${entitySlug}.view …), contract @${appSlug}/shared/${entitySlug}, menu in the ${desk} desk. Restart the server.`,
+      `module ${entitySlug}: table ${values.TABLE}${options.table ? " (existing)" : ""}, API /api/${entitySlug} (permissions ${entitySlug}.view …), contract @${appSlug}/shared/${entity.group ? `${entity.group}/` : ""}${entitySlug}, menu in the ${desk} desk. Restart the server.`,
     );
 }

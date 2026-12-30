@@ -30,6 +30,7 @@ export async function createTable(
   db: MigrationDb,
   name: string,
   columns: ColumnSpec[] | ((table: Table) => Table),
+  options?: { defaultRow?: Record<string, unknown> },
 ): Promise<void> {
   const real = physicalTable(name);
   let table = db.schema
@@ -69,6 +70,10 @@ export async function createTable(
       table = table.addColumn(column, type as never, build ?? ((c) => c));
   await table.execute();
   if (Array.isArray(columns)) await addIndexes(db, real, columns);
+  if (options?.defaultRow) {
+    const exists = await db.selectFrom(real).select("id").where("id", "=", 1).executeTakeFirst();
+    if (!exists) await db.insertInto(real).values({ id: 1, ...options.defaultRow } as never).execute();
+  }
 }
 
 /** The down step of a createTable migration: drops the table (and its data). Plain name; the prefix is added. */

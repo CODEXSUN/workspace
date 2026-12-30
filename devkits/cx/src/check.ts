@@ -12,6 +12,8 @@ import { tickName } from "./module-lines.ts";
 type Issue = { file: string; line: number; rule: string };
 type Module = {
   slug: string;
+  group?: string;
+  reservedDefault?: boolean;
   kind?: string;
   lineOf?: string;
   desk?: string;
@@ -270,15 +272,27 @@ export function checkApp(root: string, appSlug: string): number {
   for (const base of ["api/src/modules", "web/src/modules", "shared"]) {
     const dir = join(appRoot, base);
     if (!existsSync(dir)) continue;
-    for (const entry of readdirSync(dir, { withFileTypes: true }))
-      if (entry.isDirectory() && entry.name !== "node_modules" && !known.has(entry.name))
-        add(join(dir, entry.name), 0, "module not made by cx — use: pnpm cx make module");
+    const expectedPaths = new Set(modules.map((item) => join(item.group ?? "", item.slug).replaceAll("\\", "/")));
+    const walk = (current: string, relativePath = "") => {
+      for (const entry of readdirSync(current, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name === "node_modules") continue;
+        const next = relativePath ? `${relativePath}/${entry.name}` : entry.name;
+        if (expectedPaths.has(next)) continue;
+        if (modules.some((item) => `${item.group ?? ""}/`.startsWith(`${next}/`))) {
+          walk(join(current, entry.name), next);
+          continue;
+        }
+        add(join(current, entry.name), 0, "module not made by cx — use: pnpm cx make module");
+      }
+    };
+    walk(dir);
   }
 
   for (const module of modules) {
     const m = module.slug;
-    const apiDir = join(appRoot, "api/src/modules", m);
-    const contract = join(appRoot, "shared", m, `${m}.contract.ts`);
+    const modulePath = module.group ? join(module.group, m) : m;
+    const apiDir = join(appRoot, "api/src/modules", modulePath);
+    const contract = join(appRoot, "shared", modulePath, `${m}.contract.ts`);
     const later = (module.migrations ?? []).map((name) => join(apiDir, "migrations", `${name}.ts`));
 
     // 2. Same files in every module, nothing else.
@@ -289,7 +303,7 @@ export function checkApp(root: string, appSlug: string): number {
       ...(module.repository ? [join(apiDir, `${m}.repository.ts`)] : []),
       ...later,
       ...(module.lineOf ? [] : ["api.ts", "list.page.tsx", "form.page.tsx"]).map((name) =>
-        join(appRoot, "web/src/modules", m, name),
+        join(appRoot, "web/src/modules", modulePath, name),
       ),
     ];
     if (module.lineOf) {
@@ -489,7 +503,7 @@ export function checkApp(root: string, appSlug: string): number {
     }
 
     if (!module.lineOf) {
-      const form = join(appRoot, "web/src/modules", m, "form.page.tsx");
+      const form = join(appRoot, "web/src/modules", modulePath, "form.page.tsx");
       if (existsSync(form)) {
         const formText = readFileSync(form, "utf8");
         const visit = (item: Module, seen: Set<string>) => {
@@ -539,7 +553,7 @@ export function checkApp(root: string, appSlug: string): number {
         visit(module, new Set());
       }
       if ((module.fields ?? []).some((field) => field.type === "ref")) {
-        const list = join(appRoot, "web/src/modules", m, "list.page.tsx");
+        const list = join(appRoot, "web/src/modules", modulePath, "list.page.tsx");
         if (existsSync(list)) {
           const listText = readFileSync(list, "utf8");
           if (
@@ -593,7 +607,7 @@ export function checkApp(root: string, appSlug: string): number {
     }
 
     // 7. Web: talk to the API only through api.ts; import only the UI kit, contracts and this app's shared contracts.
-    const webDir = join(appRoot, "web/src/modules", m);
+    const webDir = join(appRoot, "web/src/modules", modulePath);
     for (const name of ["api.ts", "list.page.tsx", "form.page.tsx"])
       scan(join(webDir, name), (line) => {
         if (/\bfetch\(/u.test(line)) return "fetch in a page — use the module's api.ts";

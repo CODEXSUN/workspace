@@ -25,6 +25,7 @@ export type ServiceDeps<T extends BaseRecord> = {
   references?: Array<{ field: string; table: string; label: string }>;
   incomingReferences?: Array<{ field: string; table: string; label: string }>;
   firmScoped?: boolean;
+  reservedDefault?: boolean;
   firmScopedTables?: ReadonlySet<string>;
 };
 

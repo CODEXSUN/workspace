@@ -27,6 +27,8 @@ function parseOptions(args: string[]) {
     lineOf?: string;
     tabs?: string;
     columns?: 1 | 2;
+    group?: string;
+    reservedDefault?: boolean;
     unique: string[];
   } = {
     dryRun: false,
@@ -56,6 +58,8 @@ function parseOptions(args: string[]) {
     else if (arg.startsWith("--prefix=")) options.prefix = arg.slice(9);
     else if (arg === "--table") options.table = args[++index];
     else if (arg === "--desk") options.desk = args[++index];
+    else if (arg === "--group") options.group = args[++index];
+    else if (arg === "--reserved-default") options.reservedDefault = true;
     else if (arg === "--line-of") {
       if (!args[index + 1] || args[index + 1].startsWith("--"))
         fail("--line-of requires a parent module.");
@@ -128,7 +132,7 @@ async function run() {
   }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--group common/location] [--reserved-default] [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])

@@ -61,6 +61,7 @@ export function {{COMPONENT_NAME}}ListPage() {
       onRetry={() => void load()}
       onView={open}
       permissionPrefix="{{ENTITY_SLUG}}"
+      {{LIST_RESERVED_DEFAULT}}
       onEdit={can("{{ENTITY_SLUG}}.update") ? open : undefined}
       onDelete={can("{{ENTITY_SLUG}}.delete") ? (record) => void remove(record) : undefined}
     />

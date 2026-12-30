@@ -130,6 +130,8 @@ export type ModuleOptions<T extends BaseRecord> = {
   searchable?: string[];
   /** Isolate this module's records to the firm selected in the server session. */
   firmScoped?: boolean;
+  /** Protect internal row id 1 from all standard service mutations. */
+  reservedDefault?: boolean;
   /** Register the standard CSV export route and permission for this module. */
   exportEnabled?: boolean;
   /** Optional fields unique within a firm; soft-deleted rows release their value. */
@@ -249,6 +251,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       references: options.references,
       incomingReferences: definition.incomingReferences,
       firmScoped,
+      reservedDefault: options.reservedDefault ?? false,
       firmScopedTables,
     });
   };

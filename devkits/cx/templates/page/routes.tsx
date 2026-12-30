@@ -4,6 +4,7 @@ import type { ComponentType } from "react";
 
 export type GeneratedEntity = {
   slug: string;
+  group?: string;
   label: string;
   singular: string;
   /** Desk whose menu shows it: "user" (/app), "admin" (/admin) or "sa" (/sa). */

@@ -35,6 +35,9 @@ export type FormTab = { id: string; label: string; fields: string[] };
 
 export type EntityConfig = {
   slug: string;
+  /** Optional grouped module path beneath api/web/shared module roots (e.g. common/location). */
+  group?: string;
+  reservedDefault?: boolean;
   label: string;
   singular: string;
   fields: Field[];

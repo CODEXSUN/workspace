@@ -1,5 +1,5 @@
 import { HttpError, type ModuleRoutes } from "@codexsun/framework";
-import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 
 /**
  * Extra {{ENTITY_LOWER}} routes, beyond the standard 7 (list, get, create, update, delete, history, restore).

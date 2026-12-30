@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { {{MODEL_NAME}}Schema } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 import { {{CAMEL}}Module } from "./{{ENTITY_SLUG}}.module.ts";
 
 test("{{ENTITY_SLUG}} contract accepts a valid record", () => {

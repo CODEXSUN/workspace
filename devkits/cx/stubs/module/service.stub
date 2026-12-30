@@ -1,6 +1,6 @@
 import { Service{{SERVICE_IMPORTS}} } from "@codexsun/framework";
 {{SERVICE_CONTRACT_IMPORTS}}
-import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 
 /**
  * {{ENTITY_LABEL}} rules. The base already checks the input, saves, keeps the history and handles restore.

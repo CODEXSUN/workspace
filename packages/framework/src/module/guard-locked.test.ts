@@ -5,12 +5,12 @@ import type { Actor } from "../contracts/index.ts";
 import { HttpError } from "../http/errors.ts";
 import { Service } from "./service.ts";
 
-type Row = { uuid: string; status: string; name: string; deleted_at: string | null };
+type Row = { id?: number; uuid: string; status: string; name: string; deleted_at: string | null };
 const actor = { uuid: "aaaa1111", name: "client" } as unknown as Actor;
 
 /** A service whose rows live in memory; it records the order of the steps. */
-function setup(status: string) {
-  const row: Row = { uuid: "bbbb2222", status, name: "old", deleted_at: null };
+function setup(status: string, id = 2, reservedDefault = false) {
+  const row: Row = { id, uuid: "bbbb2222", status, name: "old", deleted_at: null };
   const steps: string[] = [];
   const repo = {
     name: "files",
@@ -26,7 +26,7 @@ function setup(status: string) {
       if ((current as Row).status === "sent") throw new HttpError(409, "conflict", "Already sent.");
     }
   }
-  const service = new Guarded({ db: {}, repo, schema: z.object({ name: z.string() }), label: "File", behaviours: [] } as never);
+  const service = new Guarded({ db: {}, repo, schema: z.object({ name: z.string() }), label: "File", behaviours: [], reservedDefault } as never);
   (service as unknown as { inTransaction: unknown }).inTransaction = (_actor: Actor, work: (...args: unknown[]) => unknown) =>
     work(repo, async () => { steps.push("log"); }, {});
   return { service, steps, row };
@@ -37,6 +37,17 @@ test("the guard runs after the lock and before the write", async () => {
   await service.update(row.uuid, { name: "new" }, actor);
   assert.deepEqual(steps, ["lock", "guard update", "write", "log"]);
   assert.equal(row.name, "new");
+});
+
+test("reserved id 1 is refused by update, delete and restore before any guard or write", async () => {
+  for (const action of ["update", "delete", "restore"] as const) {
+    const { service, steps, row } = setup("open", 1, true);
+    const run = action === "update" ? service.update(row.uuid, { name: "new" }, actor)
+      : action === "delete" ? service.delete(row.uuid, actor) : service.restore(row.uuid, actor, "cccc3333");
+    await assert.rejects(run, (error) => error instanceof HttpError && error.statusCode === 409 && error.message.includes("default row"));
+    assert.deepEqual(steps, ["lock"]);
+    assert.equal(row.name, "old");
+  }
 });
 
 test("a refused update, delete or restore writes nothing", async () => {

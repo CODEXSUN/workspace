@@ -1,5 +1,5 @@
 import { defineModule{{BEHAVIOUR_IMPORTS}} } from "@codexsun/framework";
-import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema{{TICK_SCHEMA_IMPORTS}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import { type {{MODEL_NAME}}, {{MODEL_NAME}}Schema{{TICK_SCHEMA_IMPORTS}} } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 import { {{COMPONENT_NAME}}Service } from "./{{ENTITY_SLUG}}.service.ts";{{REPOSITORY_IMPORT}}{{ROUTES_IMPORT}}
 {{MODULE_LINE_IMPORTS}}
 
@@ -15,6 +15,7 @@ export const {{CAMEL}}Module = defineModule<{{MODEL_NAME}}>({
   label: "{{SINGULAR_LABEL}}",
   desk: "{{DESK}}",
 {{MODULE_DEFAULTS}}
+{{MODULE_RESERVED_DEFAULT}}
   schema: {{MODEL_NAME}}Schema,
   searchable: [{{SEARCHABLE}}],
   service: {{COMPONENT_NAME}}Service,{{REPOSITORY_OPTION}}

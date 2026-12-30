@@ -1,5 +1,5 @@
 import { Repository, sql } from "@codexsun/framework";
-import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import type { {{MODEL_NAME}} } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 
 /**
  * {{ENTITY_LABEL}} queries of your own, beyond list/find/insert/update/delete. `this.db` is the database

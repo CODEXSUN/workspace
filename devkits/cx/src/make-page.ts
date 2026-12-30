@@ -90,7 +90,8 @@ export async function webRoutes(config: AppConfig) {
   const imports = visible
     .flatMap((item) => {
       const component = pascal(item.slug);
-      const dir = item.kind === "module" ? `../modules/${item.slug}` : `./entities/${item.slug}`;
+      const modulePath = item.group ? `${item.group}/${item.slug}` : item.slug;
+      const dir = item.kind === "module" ? `../modules/${modulePath}` : `./entities/${item.slug}`;
       return [
         `import { ${component}ListPage } from "${dir}/list.page.tsx";`,
         `import { ${component}FormPage } from "${dir}/form.page.tsx";`,
@@ -100,7 +101,7 @@ export async function webRoutes(config: AppConfig) {
   const entries = visible
     .map(
       (item) =>
-        `  { slug: ${JSON.stringify(item.slug)}, label: ${JSON.stringify(item.label)}, singular: ${JSON.stringify(item.singular)}, desk: ${JSON.stringify(item.desk ?? "user")}, ListPage: ${pascal(item.slug)}ListPage, FormPage: ${pascal(item.slug)}FormPage },`,
+        `  { slug: ${JSON.stringify(item.slug)}, ${item.group ? `group: ${JSON.stringify(item.group)}, ` : ""}label: ${JSON.stringify(item.label)}, singular: ${JSON.stringify(item.singular)}, desk: ${JSON.stringify(item.desk ?? "user")}, ListPage: ${pascal(item.slug)}ListPage, FormPage: ${pascal(item.slug)}FormPage },`,
     )
     .join("\n");
   return template("page/routes.tsx", { ENTITY_IMPORTS: imports, ENTITY_ENTRIES: entries });

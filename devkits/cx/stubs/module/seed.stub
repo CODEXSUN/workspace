@@ -1,5 +1,5 @@
 import type { Migration } from "@codexsun/framework";
-import type { {{MODEL_NAME}}Input } from "@{{APP_SLUG}}/shared/{{ENTITY_SLUG}}";
+import type { {{MODEL_NAME}}Input } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
 import { {{CAMEL}}Module } from "./{{ENTITY_SLUG}}.module.ts";
 
 /** Sample {{ENTITY_LOWER}} for development. Edit freely; add as many rows as you like. */
