@@ -115,6 +115,7 @@
 
 ### Commit
 
+- Task worktree commit: `9e74126` — Report T653 Location final review fixes.
 - Shared UI nested repository: Expose full option lists in form lookups.
 - Core nested repository: Show all Core location parent choices on open.
 
