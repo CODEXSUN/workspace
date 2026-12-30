@@ -1,5 +1,5 @@
 {
-  "version": "1.0.4",
+  "version": "1.0.5",
   "brand": "Core",
   "home": { "user": "/app", "admin": "/admin" },
   "pages": [
@@ -26,10 +26,10 @@
     }
   },
   "list": {
-    "path": "/app/country",
+    "path": "/app/state?perPage=10",
     "searchSelector": "input[placeholder*='Search' i]",
     "sortLabel": "Name",
-    "nextLabel": "Next page",
+    "nextLabel": "Next",
     "emptyText": "No"
   }
 }

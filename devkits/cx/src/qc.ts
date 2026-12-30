@@ -129,6 +129,8 @@ export async function runQc(root: string, app: string, rawUrl: string) {
   const layoutFailures: string[] = [];
   const result = (id: CheckId, status: CheckStatus, proof: string) => results.push({ id, status, proof });
   const capture = async (page: Page, path: string, width = 1440) => {
+    await page.locator('[data-cx="main-layout"]').waitFor({ state: "visible", timeout: 12_000 });
+    await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
     await page.setViewportSize({ width, height: width === 375 ? 812 : 960 });
     const file = join(outputDir, screenshotName(path, width));
     await page.screenshot({ path: file, fullPage: true, animations: "disabled" });
@@ -173,11 +175,13 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           await capture(page, item.path);
         }
         const home = config.home[role];
-        if (pages[0]) {
+        const navigationPage = pages.find((item) => item.path !== home);
+        if (navigationPage) {
           await page.goto(new URL(home, base).toString(), { waitUntil: "domcontentloaded" });
-          await page.goto(new URL(pages[0].path, base).toString(), { waitUntil: "domcontentloaded" });
+          await page.goto(new URL(navigationPage.path, base).toString(), { waitUntil: "domcontentloaded" });
           await page.goBack({ waitUntil: "domcontentloaded" });
-          if (new URL(page.url()).pathname !== home) throw new Error(`${role} Back did not return to ${home}.`);
+          const returnedPath = new URL(page.url()).pathname;
+          if (returnedPath !== home) throw new Error(`${role} Back landed on ${returnedPath}, expected ${home}.`);
         }
         if (role === "admin" && !config.notNeeded?.QC02) {
           await page.addInitScript(() => {
@@ -228,9 +232,15 @@ export async function runQc(root: string, app: string, rawUrl: string) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
       try {
+        let expectedRefusal = false;
         page.on("pageerror", () => errors.push(`page error on ${new URL(page.url()).pathname}`));
-        page.on("console", (message) => { if (message.type() === "error") errors.push(`console error on ${new URL(page.url()).pathname}`); });
-        page.on("requestfailed", (request) => errors.push(`request failed: ${request.method()} ${new URL(request.url()).pathname}`));
+        page.on("console", (message) => { if (message.type() === "error" && !expectedRefusal) errors.push(`console error on ${new URL(page.url()).pathname}`); });
+        page.on("requestfailed", (request) => { if (!expectedRefusal) errors.push(`request failed: ${request.method()} ${new URL(request.url()).pathname}`); });
+        page.on("response", (response) => {
+          const path = new URL(response.url()).pathname;
+          if (response.status() >= 400 && !expectedRefusal && !(response.status() === 401 && path === "/api/auth/me"))
+            errors.push(`HTTP ${response.status()} ${path}`);
+        });
         await signIn(page, base, config.form.role, env, config.home[config.form.role]);
         await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
         await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
@@ -247,7 +257,8 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         const lastField = config.form.fields.at(-1);
         if (lastField) {
           await page.locator(`[name="${lastField.name}"]`).first().press("Enter");
-          keyboardOk &&= await page.getByRole("button", { name: /^Save/u }).evaluate((button) => button === document.activeElement).catch(() => false);
+          const saveInForm = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
+          keyboardOk &&= await saveInForm.evaluate((button) => button === document.activeElement).catch(() => false);
         }
         result("QC03", keyboardOk ? "Pass" : "Fail", keyboardOk ? "first input focused and Enter advanced through configured fields" : "focus or Enter order did not match configured form fields");
         await capture(page, config.form.path);
@@ -260,15 +271,15 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           if (request.method() === "POST" && new URL(request.url()).pathname === createPath) writes += 1;
         };
         page.on("request", countCreate);
-        const save = page.getByRole("button", { name: /^Save/u });
+        const save = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
         await Promise.allSettled([save.click(), save.click()]);
         await page.waitForTimeout(500);
         const successMessage = await page.getByText(/saved|created/iu).count();
         let rowCount = 0;
         const recordValue = values.get(config.form.recordTextField ?? config.form.fields.at(-1)?.name ?? "") ?? "";
-        if (config.list && recordValue) {
-          await page.goto(new URL(config.list.path, base).toString(), { waitUntil: "domcontentloaded" });
-          const search = page.locator(config.list.searchSelector).first();
+        if (config.form.listPath && recordValue) {
+          await page.goto(new URL(config.form.listPath, base).toString(), { waitUntil: "domcontentloaded" });
+          const search = page.locator(config.list?.searchSelector ?? 'input[placeholder*="Search" i]').first();
           await search.fill(recordValue);
           await page.waitForTimeout(250);
           rowCount = await page.locator("table tbody tr").filter({ hasText: recordValue }).count();
@@ -284,8 +295,10 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         await page.route((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
         await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
         const refusedValues = await fillConfiguredForm(page, config.form, `${suffix}FAIL`);
-        await page.getByRole("button", { name: /^Save/u }).click();
+        expectedRefusal = true;
+        await page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u }).click();
         await page.waitForTimeout(350);
+        expectedRefusal = false;
         const retained = await Promise.all(config.form.fields.map(async (field) => {
           const input = page.locator(`[name="${field.name}"]`).first();
           return await input.inputValue().catch(() => "") === refusedValues.get(field.name);
@@ -342,7 +355,7 @@ export async function runQc(root: string, app: string, rawUrl: string) {
       } catch (error) {
         const message = error instanceof Error ? error.message : "form check failed";
         for (const id of ["QC03", "QC04", "QC05", "QC06"] as const)
-          if (results.find((item) => item.id === id)?.status === "By eye") result(id, "Fail", message);
+          if ([...results].reverse().find((item) => item.id === id)?.status === "By eye") result(id, "Fail", message);
       } finally { await context.close(); }
     }
   } finally { await browser.close(); }

@@ -1,5 +1,5 @@
 {
-  "version": "2.0.6",
+  "version": "2.0.7",
   "brand": "ALTEX LABS",
   "home": { "user": "/app", "admin": "/admin" },
   "pages": [
