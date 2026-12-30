@@ -1,6 +1,6 @@
 {
   "name": "@codexsun/contracts",
-  "version": "2.0.4",
+  "version": "2.0.6",
   "private": true,
   "type": "module",
   "description": "Types and rules shared by server and web: common record fields, lists, errors, auth, permissions, activity.",

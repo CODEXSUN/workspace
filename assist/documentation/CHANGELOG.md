@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.4
+Current version: 2.0.6
 
-Release tag: v-2.0.4
+Release tag: v-2.0.6
 
-Changelog label: v 2.0.4
+Changelog label: v 2.0.6
 
-Reference: #2.0.4
+Reference: #2.0.6
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,35 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.6
+
+### [v 2.0.6] 2026-12-29 5:17 pm - Audit initial app schemas without a prior release marker
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.6.
+- Audit an app's first release from its initial committed tree when no accepted release marker exists (T637).
+- Include initial migrations and module registries in automatic database-change detection; later releases check only their own intervals.
+- Keep undeclared schema changes, malformed changelogs and divergent accepted history blocked. An unmarked later main version is not silently trusted as a release boundary.
+
+## v-2.0.5
+
+### [v 2.0.5] 2026-12-29 10:25 am - Lock LogicX3S workspace routing dependencies
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.5.
+- Register the existing LogicX3S workspace importer and pin its React Query and React Router dependencies to the checked resolved versions (T549).
+- Keep unrelated local lockfile edits outside the release; no application data or schema changes.
 
 ## v-2.0.4
 
