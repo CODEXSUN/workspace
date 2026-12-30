@@ -35,6 +35,7 @@ Records UI, API, service logic, tooling, packaging, and documentation changes.
 - Bumped all repository packages to 2.0.13.
 - Added reusable browser QC checks and app profiles, with loopback/test-database guards, redacted diagnostics, pictures and machine-readable results (T684).
 - Corrected readiness timeouts and return a failing exit code when selected checks fail.
+- Retained the shared changelog integration check alongside QC in the workspace test runner.
 
 ## v-2.0.12
 
