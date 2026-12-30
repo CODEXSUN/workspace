@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.7
+Current version: 2.0.8
 
-Release tag: v-2.0.7
+Release tag: v-2.0.8
 
-Changelog label: v 2.0.7
+Changelog label: v 2.0.8
 
-Reference: #2.0.7
+Reference: #2.0.8
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,21 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.8
+
+### [v 2.0.8] 2026-12-30 11:25 am - Generate grouped modules and protect reference lookups
+
+#### Database Changes
+
+- Database update: Yes.
+- Migration: Shared table creation support for Core Location. App migrations are in Core.
+- Existing data: The shared release does not run a migration or change stored rows.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.8.
+- Grouped modules generate migrations and child imports in the configured path. Reference data is wired without overwriting existing files. Lookup ancestry respects each table scope and view right. (T653).
 
 ## v-2.0.7
 

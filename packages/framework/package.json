@@ -1,6 +1,6 @@
 {
   "name": "@codexsun/framework",
-  "version": "2.0.7",
+  "version": "2.0.8",
   "private": true,
   "type": "module",
   "description": "Server base for every codexsun app: env, database, migrations, errors, Fastify app with OpenAPI.",
