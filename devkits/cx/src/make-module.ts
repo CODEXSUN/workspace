@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stub, writePlan } from "./core/files.ts";
 import { root } from "./core/paths.ts";
+import { assertListGenerationCompatible } from "./list-generation-compat.ts";
 import { camel, fail, pascal, slug, snake, title } from "./core/text.ts";
 import {
   type AppConfig,
@@ -114,6 +115,7 @@ export async function makeModule(
   const config = JSON.parse(await readFile(configPath, "utf8")) as AppConfig & {
     generatedBy?: string;
   };
+  await assertListGenerationCompatible(appRoot, appSlug, "module");
   const fields = parsedFields ?? parseFields(fieldsArg);
   const compositeUnique = (options.unique ?? []).map((value) => value.split("+").map((name) => name.trim()));
   for (const names of compositeUnique) {

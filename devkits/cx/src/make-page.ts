@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { template, writePlan } from "./core/files.ts";
 import { root } from "./core/paths.ts";
+import { assertListGenerationCompatible } from "./list-generation-compat.ts";
 import { fail, pascal, slug, title } from "./core/text.ts";
 import type { AppConfig, EntityConfig } from "./core/types.ts";
 import { fieldConfig, fieldValue, parseFields } from "./fields.ts";
@@ -24,6 +25,7 @@ export async function makePage(
   const config = JSON.parse(await readFile(configPath, "utf8")) as AppConfig & {
     generatedBy?: string;
   };
+  await assertListGenerationCompatible(appRoot, appSlug, "page");
   const fields = parseFields(fieldsArg);
   const singular = entitySlug.endsWith("ies")
     ? `${entitySlug.slice(0, -3)}y`
