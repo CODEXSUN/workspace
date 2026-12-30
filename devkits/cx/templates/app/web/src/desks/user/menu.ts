@@ -1,4 +1,3 @@
-import { BoxesIcon } from "lucide-react";
 import { entitiesForDesk } from "../../generated/routes.tsx";
 import type { DeskConfig } from "../types.ts";
 
@@ -10,7 +9,8 @@ export const userDesk: DeskConfig = {
   pages: entitiesForDesk("user").map((entity) => ({
     label: entity.label,
     path: `/${entity.slug}`,
-    icon: BoxesIcon,
-    section: "Records",
+    icon: entity.icon,
+    section: entity.group ? "Common" : "Records",
+    ...(entity.group ? { group: entity.group } : {}),
   })),
 };
