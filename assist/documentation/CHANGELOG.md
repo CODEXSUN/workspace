@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.12
+Current version: 2.0.13
 
-Release tag: v-2.0.12
+Release tag: v-2.0.13
 
-Changelog label: v 2.0.12
+Changelog label: v 2.0.13
 
-Reference: #2.0.12
+Reference: #2.0.13
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,20 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.13
+
+### [v 2.0.13] 2026-12-30 10:56 pm - Reusable browser quality checks
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.13.
+- Added reusable browser QC checks and app profiles, with loopback/test-database guards, redacted diagnostics, pictures and machine-readable results (T684).
+- Corrected readiness timeouts and return a failing exit code when selected checks fail.
 
 ## v-2.0.12
 
