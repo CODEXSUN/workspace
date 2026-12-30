@@ -4,7 +4,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { configuredPorts, createWorktreeEnv, envEntries, hasFixedWebPort } from "./worktree-env.mjs";
+import { configuredPorts, createWorktreeEnv, envEntries, hasFixedWebPort, portAvailable } from "./worktree-env.mjs";
+import { folderSize } from "./worktree-size.mjs";
 
 const defaultRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -35,17 +36,21 @@ const entriesAt = path => existsSync(envPath(path)) ? envEntries(read(envPath(pa
 const dbAt = path => entriesAt(path).get("DB_NAME")?.value;
 const configPaths = path => ["web/vite.config.ts", "vite.config.ts"].map(p => join(path, p)).filter(existsSync);
 const skipped = new Set([".git", "node_modules", "dist", "build", ".pnpm", ".cache"]);
+const protectedPagePorts = new Set([5000, 5053, 5076, 5092, 5100]);
 
 function directories(path) {
   if (!existsSync(path)) return [];
   return readdirSync(path, { withFileTypes: true }).filter(e => e.isDirectory() && !skipped.has(e.name)).map(e => e.name);
 }
+let repoCache;
 function knownRepos() {
+  if (repoCache) return repoCache;
   const candidates = [...BASE, ...Object.values(STACKS).flat(), ...(extra ?? [])];
   for (const group of ["apps", "devkits", "packages"]) {
     for (const dir of directories(join(root, group))) candidates.push(`${group}/${dir}`);
   }
-  return [...new Set(candidates)].filter(repo => existsSync(join(root, repo, ".git")));
+  repoCache = [...new Set(candidates)].filter(repo => existsSync(join(root, repo, ".git")));
+  return repoCache;
 }
 function reposFor(name) {
   const apps = extra ?? STACKS[name];
@@ -59,10 +64,21 @@ function reposFor(name) {
 }
 function targetFor(dest, repo) { return repo === "." ? dest : join(dest, repo); }
 
+function linkedWorktreePaths(repo) {
+  const source = join(root, repo);
+  return git(source, ["worktree", "list", "--porcelain"])
+    .split(/\r?\n/)
+    .flatMap(line => line.startsWith("worktree ") ? [line.slice(9)] : []);
+}
+
 // Read only .env files and known Vite configs. Never print their contents.
 function usedPorts() {
   const used = new Set();
+  const seen = new Set();
   const collect = path => {
+    const key = resolve(path).toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
     for (const [, port] of configuredPorts(entriesAt(path))) used.add(port);
     for (const file of configPaths(path)) {
       const text = read(file);
@@ -70,17 +86,50 @@ function usedPorts() {
         used.add(m[3] ? Number(m[3]) : Number(m[1]) + (m[2] ? 1 : 0));
     }
   };
-  for (const repo of knownRepos()) collect(join(root, repo));
-  function walk(path, depth) {
-    collect(path);
-    if (depth) for (const dir of directories(path)) {
-      // Only repo folders and their parents can contain a copied .env.
-      if (depth === 5 || ["apps", "devkits", "packages"].includes(dir) || existsSync(join(path, dir, ".git")))
-        walk(join(path, dir), depth - 1);
-    }
+  for (const repo of knownRepos()) {
+    collect(join(root, repo));
+    for (const path of linkedWorktreePaths(repo)) collect(path);
   }
-  for (const dir of directories(worktreeRoot)) walk(join(worktreeRoot, dir), 5);
   return used;
+}
+
+function workspaceFilters(dest, repos) {
+  const filters = ["--filter", "."];
+  for (const repo of repos) {
+    if (repo === ".") continue;
+    const path = join(targetFor(dest, repo), "package.json");
+    if (!existsSync(path)) continue;
+    const name = JSON.parse(read(path)).name;
+    if (typeof name === "string" && /^[\w@./-]+$/.test(name)) filters.push("--filter", `${name}...`);
+  }
+  return filters;
+}
+
+function packagesLinked(dest, repos) {
+  return repos.every(repo => repo === "." || existsSync(join(targetFor(dest, repo), "node_modules", ".modules.yaml"))) &&
+    existsSync(join(dest, "node_modules", ".modules.yaml"));
+}
+
+function hasExtraSecretSettings(path) {
+  const local = envPath(path), example = join(path, ".env.example");
+  if (!existsSync(local)) return false;
+  const values = entriesAt(path), allowed = existsSync(example) ? envEntries(read(example)) : new Map();
+  return [...values.keys()].some(key => /(?:token|secret|password|api[_-]?key)/i.test(key) && key !== "DB_PASSWORD" && !allowed.has(key));
+}
+
+function linkPackages(dest, repos) {
+  if (packagesLinked(dest, repos)) return false;
+  const args = ["install", "--offline", "--frozen-lockfile", ...workspaceFilters(dest, repos)];
+  const windows = process.platform === "win32";
+  const command = windows ? process.env.ComSpec ?? "cmd.exe" : "pnpm";
+  const commandArgs = windows ? ["/d", "/s", "/c", ["pnpm", ...args].join(" ")] : args;
+  execFileSync(command, commandArgs, {
+    cwd: dest,
+    encoding: "utf8",
+    stdio: "inherit",
+    windowsHide: true,
+  });
+  return true;
 }
 async function add(name) {
   const branch = `worktree/${name}`, dest = join(worktreeRoot, name), used = usedPorts();
@@ -92,81 +141,259 @@ async function add(name) {
       git(source, ["worktree", "add", target, ...(exists ? [branch] : ["-b", branch])]);
       console.log(`  + ${repo} → ${target} (${branch})`);
     } else console.log(`  = ${repo} already there`);
-    const to = envPath(target), plan = await createWorktreeEnv(envPath(source), to, name, used);
+    const to = envPath(target), local = envPath(source), example = join(source, ".env.example");
+    const template = existsSync(example) ? example : local;
+    const plan = await createWorktreeEnv(template, to, name, used, undefined, existsSync(local) ? local : undefined);
     if (plan.kind === "existing") {
       if (plan.shared) console.warn(`  WARNING: ${to}:${plan.entry.line} DB_NAME SHARES MAIN DATABASE (${plan.entry.value}); change this line to a worktree database.`);
       continue;
     }
     if (plan.kind === "missing") continue;
     console.log(`    created ${to}${plan.values.has("DB_NAME") ? ` (DB_NAME=${plan.values.get("DB_NAME")})` : ""}`);
+    if (plan.remoteDatabaseSkipped) console.log("    local DB host is not loopback; kept blank .env.example database values");
+    if (plan.localDatabaseUnsupported) console.log("    local DB values use unsupported dotenv quoting; kept blank .env.example database values");
     for (const file of configPaths(target))
       if (hasFixedWebPort(read(file))) console.warn(`  WARNING: ${file}: web:dev here still talks to the main server`);
   }
-  console.log(`\nNext: cd worktree\\${name} && pnpm install && pnpm -r --if-present typecheck`);
-  console.log("Start the app to create its database and run migrations. Platform apps seed the first desk logins from the SA/ADMIN/USER settings in .env on first start.");
+  try {
+    if (linkPackages(dest, reposFor(name))) console.log("\nWorkspace packages linked from the local pnpm store (offline, frozen lockfile).");
+    else console.log("\nWorkspace packages already linked.");
+  } catch (error) {
+    throw new Error(`Worktree and private env files were kept, but dependency linking failed. Run pnpm install --offline --frozen-lockfile in ${dest}. ${error.message}`);
+  }
+  console.log(`\nReady: ${dest}`);
+  console.log("Start the app to create its own database and run migrations. Worktree .env files contain no copied credentials.");
 }
 // Files git does not show, but which nobody can make again.
-function privateFiles(dir, found = [], top = dir) {
+function privateFilesWalk(dir, found = [], top = dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, e.name);
     if (e.isDirectory()) {
       if (e.name === ".private-backup") found.push(relative(top, path));
-      else if (e.name !== "node_modules" && e.name !== ".git") privateFiles(path, found, top);
+      else if (e.name !== "node_modules" && e.name !== ".git") privateFilesWalk(path, found, top);
     } else if (/\.(sql|dump|bak|pfx|p12|pem|key)$/i.test(e.name)) found.push(relative(top, path));
   }
   return found;
 }
-const commonDir = path => resolve(git(path, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).toLowerCase();
+function privateFiles(dir) {
+  try {
+    const output = execFileSync("rg", [
+      "--files", "--hidden", "--no-ignore", "-g", "!**/.git/**", "-g", "!**/node_modules/**",
+      "-g", "*.sql", "-g", "*.dump", "-g", "*.bak", "-g", "*.pfx", "-g", "*.p12", "-g", "*.pem", "-g", "*.key",
+      "-g", "**/.private-backup/**",
+    ], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return output.split(/\r?\n/).filter(Boolean);
+  } catch (error) {
+    if (error.status === 1) return [];
+    return privateFilesWalk(dir);
+  }
+}
+let registryCache;
+function worktreeRegistry() {
+  if (registryCache) return registryCache;
+  registryCache = new Map();
+  for (const repo of knownRepos()) {
+    const source = join(root, repo);
+    for (const block of git(source, ["worktree", "list", "--porcelain"]).split(/\r?\n\r?\n/)) {
+      const path = block.match(/^worktree (.+)$/m)?.[1];
+      if (!path) continue;
+      registryCache.set(resolve(path).toLowerCase(), {
+        repo,
+        branch: block.match(/^branch (.+)$/m)?.[1]?.replace(/^refs\/heads\//, "") ?? "",
+        locked: /^locked(?: |$)/m.test(block),
+        prunable: /^prunable(?: |$)/m.test(block),
+      });
+    }
+  }
+  return registryCache;
+}
 const ownRepos = dest => knownRepos().filter(repo => {
-  const target = targetFor(dest, repo);
-  if (!existsSync(join(target, ".git"))) return false;
-  try { return commonDir(target) === commonDir(join(root, repo)); } catch { return false; }
+  const item = worktreeRegistry().get(resolve(targetFor(dest, repo)).toLowerCase());
+  return item?.repo === repo;
 }).reverse();
-// Why a worktree must stay. Empty = it can go.
-function reasonsToKeep(name) {
+function worktreeFlags(source, target) {
+  const repo = knownRepos().find(candidate => resolve(join(root, candidate)).toLowerCase() === resolve(source).toLowerCase());
+  const item = worktreeRegistry().get(resolve(target).toLowerCase());
+  return item?.repo === repo ? { locked: item.locked, prunable: item.prunable } : { locked: false, prunable: false };
+}
+function worktreeBranch(target) { return worktreeRegistry().get(resolve(target).toLowerCase())?.branch ?? ""; }
+const mainBranchCache = new Map();
+function hasMain(source) {
+  const key = resolve(source).toLowerCase();
+  if (!mainBranchCache.has(key)) mainBranchCache.set(key, Boolean(git(source, ["branch", "--list", "main"])));
+  return mainBranchCache.get(key);
+}
+const lastUse = name => Math.max(...ownRepos(join(worktreeRoot, name)).map(repo => {
+  const gitFile = read(join(targetFor(join(worktreeRoot, name), repo), ".git"));
+  const gitDir = resolve(targetFor(join(worktreeRoot, name), repo), gitFile.trim().replace(/^gitdir:\s*/, ""));
+  return statSync(join(gitDir, "logs/HEAD")).mtimeMs;
+}));
+
+function privateFilesByWorktree() {
+  try {
+    const output = execFileSync("rg", [
+      "--files", "--hidden", "--no-ignore", "-g", "!**/.git/**", "-g", "!**/node_modules/**",
+      "-g", "*.sql", "-g", "*.dump", "-g", "*.bak", "-g", "*.pfx", "-g", "*.p12", "-g", "*.pem", "-g", "*.key",
+      "-g", "**/.private-backup/**",
+    ], { cwd: worktreeRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    const byName = new Map();
+    for (const file of output.split(/\r?\n/).filter(Boolean)) {
+      const parts = file.split(/[\\/]/), name = parts.shift();
+      if (name) byName.set(name, [...(byName.get(name) ?? []), parts.join(sep)]);
+    }
+    return byName;
+  } catch (error) {
+    if (error.status === 1) return new Map();
+    return null;
+  }
+}
+function keepReasons(name, { probeInUse = true, privatePaths } = {}) {
   const dest = join(worktreeRoot, name), reasons = [];
-  let tracked = new Set();
-  for (const repo of ownRepos(dest)) {
-    const target = targetFor(dest, repo);
-    const own = repo === "." ? ownRepos(dest).filter(r => r !== ".") : [];
-    const unsaved = git(target, ["status", "--porcelain", "--untracked-files=normal"]).split("\n").map(l => l.replace(/^.{1,2}\s+/, "").replace(/"/g, ""))
-      .filter(p => p && p !== "pnpm-lock.yaml" && !(repo === "packages/ui" && GENERATED.has(p)) && !own.some(r => r === p.replace(/\/$/, "") || r.startsWith(p)));
+  let repos = [];
+  try { repos = ownRepos(dest); } catch { /* Report below without repairing an unreadable folder. */ }
+  if (!repos.length) return ["not a worktree of ours; look by hand"];
+  let recent = false, ageUnclear = false;
+  try { recent = Date.now() - lastUse(name) < 3 * 3600e3; }
+  catch { ageUnclear = true; }
+  const priv = privatePaths ?? privateFiles(dest);
+  if (priv.length) reasons.push(`private or backup files: ${priv.slice(0, 3).join(", ")}`);
+  for (const repo of repos) {
+    for (const [, port] of configuredPorts(entriesAt(targetFor(dest, repo))))
+      if (protectedPagePorts.has(port)) reasons.push(`${repo}: running page port ${port} is protected`);
+  }
+  if (recent) reasons.push("used in the last 3 hours");
+  if (ageUnclear) reasons.push("worktree usage time is unclear");
+  // Active or uncertain worktrees stay without launching per-repository Git checks.
+  if (recent || ageUnclear) return [...new Set(reasons)];
+  for (const repo of repos) {
+    const target = targetFor(dest, repo), source = join(root, repo), own = repo === "." ? repos.filter(r => r !== ".") : [];
+    const flags = worktreeFlags(source, target);
+    if (flags.locked) reasons.push(`${repo}: Git worktree is locked`);
+    if (flags.prunable) reasons.push(`${repo}: Git marks this worktree prunable`);
+    const branch = worktreeBranch(target);
+    if (branch !== `worktree/${name}`) reasons.push(`${repo}: wrong branch ${branch || "(detached)"}`);
+    const unsaved = git(target, ["status", "--porcelain", "--untracked-files=normal"]).split("\n")
+      .map(l => l.replace(/^.{1,2}\s+/, "").replace(/"/g, ""))
+      .filter(p => p && !(repo === "packages/ui" && GENERATED.has(p)) && !own.some(r => r === p.replace(/\/$/, "") || r.startsWith(p)));
     if (unsaved.length) reasons.push(`${repo}: ${unsaved.length} unsaved (${unsaved.slice(0, 3).join(", ")})`);
-    if (!git(join(root, repo), ["branch", "--list", "main"])) reasons.push(`${repo}: no main to compare`);
+    if (!hasMain(source)) reasons.push(`${repo}: no main to compare`);
     else {
       const ahead = Number(git(target, ["rev-list", "--count", "main..HEAD"]));
       if (ahead) reasons.push(`${repo}: ${ahead} commits not in main`);
     }
-    for (const p of git(target, ["ls-files", "--", "*.sql", "*.pem", "*.key", "*.pfx"]).split("\n")) if (p) tracked.add(join(repo, p));
   }
-  const priv = privateFiles(dest).filter(p => !tracked.has(p));
-  if (priv.length) reasons.push(`private or backup files: ${priv.slice(0, 3).join(", ")}`);
-  if (!reasons.length) {
+  if (probeInUse && !reasons.length) {
     // Windows refuses to rename a folder a program works in.
-    try { renameSync(dest, dest + ".try"); renameSync(dest + ".try", dest); } catch { reasons.push("a program runs in it"); }
+    try { renameSync(dest, dest + ".try"); renameSync(dest + ".try", dest); }
+    catch { reasons.push("a program runs in it"); }
   }
-  return reasons;
+  return [...new Set(reasons)];
 }
-const lastUse = name => Math.max(...ownRepos(join(worktreeRoot, name)).map(repo => {
-  const gitDir = git(targetFor(join(worktreeRoot, name), repo), ["rev-parse", "--absolute-git-dir"]);
-  return statSync(join(gitDir, "logs/HEAD")).mtimeMs;
-}));
+
+function cleanCategory(reasons) {
+  if (!reasons.length) return "merged and clean";
+  if (reasons.some(r => r.includes("private or backup"))) return "private files";
+  if (reasons.some(r => r.includes("unsaved"))) return "unsaved work";
+  if (reasons.some(r => r.includes("commits not in main"))) return "unmerged work";
+  return "unclear";
+}
+
 function clean(yes) {
   const keep = new Set([...Object.keys(STACKS), ...(option("--keep")?.split(",") ?? [])]);
+  const counts = new Map([["merged and clean", 0], ["unsaved work", 0], ["private files", 0], ["unmerged work", 0], ["unclear", 0]]);
+  const privateByName = privateFilesByWorktree();
   let gone = 0, stay = 0;
   for (const name of directories(worktreeRoot)) {
-    if (!ownRepos(join(worktreeRoot, name)).length) { console.log(`  stays  ${name}: not a worktree of ours, look by hand`); stay++; continue; }
-    const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"] : Date.now() - lastUse(name) < 3 * 3600e3 ? ["used in the last 3 hours"] : reasonsToKeep(name);
-    if (reasons.length) { console.log(`  stays  ${name}: ${reasons.join("; ")}`); stay++; continue; }
-    try { if (yes) remove(name, true); else console.log(`  free   ${name}`); gone++; }
+    const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"]
+      : keepReasons(name, { probeInUse: yes, privatePaths: privateByName ? privateByName.get(name) ?? [] : undefined });
+    const category = cleanCategory(reasons);
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+    if (reasons.length) { console.log(`  stays  ${name} [${category}]: ${reasons.join("; ")}`); stay++; continue; }
+    try { if (yes) remove(name); else console.log(`  free   ${name}`); gone++; }
     catch (error) { console.log(`  stays  ${name}: ${error.message.split("\n")[0]}`); stay++; }
   }
+  console.log(`Categories: ${[...counts].map(([label, count]) => `${label} ${count}`).join(", ")}.`);
   console.log(`${gone} ${yes ? "removed" : "can go"}, ${stay} stay. Branches and databases are kept.${yes ? "" : " Remove them with: pnpm worktree clean --yes"}`);
 }
-function remove(name, checked = false) {
+function branchState(target, source) {
+  const branch = git(target, ["branch", "--show-current"]);
+  let behind = null, ahead = null;
+  try {
+    behind = Number(git(target, ["rev-list", "--count", `HEAD..${git(source, ["rev-parse", "main"])}`]));
+    ahead = Number(git(target, ["rev-list", "--count", `${git(source, ["rev-parse", "main"])}..HEAD`]));
+  } catch { /* A detached repo or missing main is reported by the caller. */ }
+  return { branch, behind, ahead };
+}
+async function doctor(name, repair = false) {
+  if (repair && !name) throw new Error("Use pnpm worktree doctor <name> --repair so repairs stay scoped to one folder.");
+  const names = name ? [name] : directories(worktreeRoot);
+  let problems = 0;
+  for (const item of names) {
+    const dest = join(worktreeRoot, item), repos = ownRepos(dest);
+    if (!repos.length) {
+      console.log(`${item}: unclear — not a worktree of ours; inspect it by hand.`);
+      problems++;
+      continue;
+    }
+    const issues = [];
+    let blockedRepair = false;
+    for (const repo of repos) {
+      const target = targetFor(dest, repo), source = join(root, repo), branch = branchState(target, source);
+      const expected = `worktree/${item}`;
+      const own = repo === "." ? repos.filter(r => r !== ".") : [];
+      if (branch.branch !== expected) { issues.push(`${repo}: wrong branch (${branch.branch || "detached"}; expected ${expected})`); blockedRepair = true; }
+      const changes = git(target, ["status", "--porcelain", "--untracked-files=normal"]).split("\n")
+        .map(l => l.replace(/^.{1,2}\s+/, "").replace(/"/g, ""))
+        .filter(p => p && !(repo === "packages/ui" && GENERATED.has(p)) && !own.some(r => r === p.replace(/\/$/, "") || r.startsWith(p)));
+      if (changes.length) { issues.push(`${repo}: ${changes.length} unsaved change(s)`); blockedRepair = true; }
+      if (branch.behind == null) issues.push(`${repo}: main branch unavailable; age unclear`);
+      else if (branch.behind) issues.push(`${repo}: old main (${branch.behind} commit(s) behind)`);
+      if (branch.ahead) { issues.push(`${repo}: ${branch.ahead} commit(s) not in main`); blockedRepair = true; }
+      const flags = worktreeFlags(source, target);
+      if (flags.locked) { issues.push(`${repo}: Git worktree is locked; not unlocked automatically`); blockedRepair = true; }
+      if (flags.prunable) { issues.push(`${repo}: Git marks worktree registration prunable`); blockedRepair = true; }
+      if (repo !== "." && !existsSync(join(target, "node_modules", ".modules.yaml")))
+        issues.push(`${repo}: packages are not linked`);
+      if (hasExtraSecretSettings(target)) { issues.push(`${repo}: .env has secret settings outside its example; left unchanged`); blockedRepair = true; }
+      const ports = [...new Set(configuredPorts(entriesAt(target)).map(([, port]) => port))];
+      for (const port of ports) {
+        if (protectedPagePorts.has(port)) { issues.push(`${repo}: protected running-page port ${port}`); blockedRepair = true; }
+        else if (!(await portAvailable(port))) { issues.push(`${repo}: port ${port} is taken by a running process; left unchanged`); blockedRepair = true; }
+      }
+    }
+    if (!existsSync(join(dest, "node_modules", ".modules.yaml"))) issues.push("workspace packages are not linked");
+    const privatePaths = privateFiles(dest);
+    if (privatePaths.length) { issues.push(`private/backup files need a person (${privatePaths.slice(0, 3).join(", ")})`); blockedRepair = true; }
+    let recent = true;
+    try { recent = Date.now() - lastUse(item) < 3 * 3600e3; } catch { issues.push("worktree use time is unclear"); blockedRepair = true; }
+    if (recent) { issues.push("used in the last 3 hours; keep it"); blockedRepair = true; }
+    if (!issues.length) issues.push("healthy: correct branches, linked packages, no unsaved work, private files, or known port collision");
+    console.log(`${item}: ${issues.join("; ")}`);
+    problems += issues.some(issue => !issue.startsWith("healthy:")) ? 1 : 0;
+    if (!repair) continue;
+    if (blockedRepair) {
+      console.log(`  No repair: this folder may be active or hold work. Nothing was changed.`);
+      continue;
+    }
+    const sharedBehind = repos.some(repo => SHARED.includes(repo) && (branchState(targetFor(dest, repo), join(root, repo)).behind ?? 0) > 0);
+    if (sharedBehind) {
+      console.log("  Repair: applying the existing clean fast-forward sync to root/UI only.");
+      sync(item);
+    }
+    if (!packagesLinked(dest, repos)) {
+      console.log("  Repair: linking packages from the local pnpm store with a frozen offline lockfile.");
+      linkPackages(dest, repos);
+    }
+    console.log("  No port, lock, private file, unsaved change, or app-branch repair was attempted.");
+  }
+}
+
+const sizeText = bytes => `${(bytes / (1024 ** 3)).toFixed(2)} GB`;
+
+function remove(name) {
   const dest = join(worktreeRoot, name);
   if (!existsSync(dest)) throw new Error(`Worktree '${name}' does not exist`);
-  const reasons = checked ? [] : reasonsToKeep(name);
+  const reasons = keepReasons(name);
   if (reasons.length) throw new Error(`'${name}' stays: ${reasons.join("; ")}. Commit and merge first.`);
   const repos = ownRepos(dest);
   for (const repo of repos) {
@@ -174,7 +401,7 @@ function remove(name, checked = false) {
     if (db) console.log(`  ${repo}: database ${db} is kept`);
   }
   for (const repo of repos) {
-    git(join(root, repo), ["worktree", "remove", "--force", targetFor(dest, repo)]);
+    git(join(root, repo), ["worktree", "remove", targetFor(dest, repo)]);
     console.log(`  - ${repo}`);
   }
   console.log(`Removed. Branches worktree/${name} are kept; merge them before deleting them.`);
@@ -219,8 +446,21 @@ function sync(name) {
   if (updated) console.log(`\nNext: cd worktree\\${name} && pnpm install && pnpm --filter @codexsun/ui build, then build the app and restart it.`);
 }
 function list() {
-  for (const name of directories(worktreeRoot)) {
-    for (const repo of knownRepos()) {
+  const names = directories(worktreeRoot), repos = knownRepos(), counts = new Map([["merged and clean", 0], ["unsaved work", 0], ["private files", 0], ["unmerged work", 0], ["unclear", 0]]);
+  const seenFiles = new Set();
+  const sizeDeadline = Date.now() + 60_000;
+  let logicalBytes = 0, uniqueBytes = 0, sizePartial = false;
+  for (const name of names) {
+    const protectedFolder = Object.hasOwn(STACKS, name);
+    const reasons = protectedFolder ? ["main app folder is protected"] : keepReasons(name, { probeInUse: false });
+    const category = cleanCategory(reasons);
+    counts.set(category, (counts.get(category) ?? 0) + 1);
+    const size = folderSize(join(worktreeRoot, name), seenFiles, sizeDeadline);
+    logicalBytes += size.logical;
+    uniqueBytes += size.unique;
+    sizePartial ||= size.partial;
+    console.log(`${name}: ${category} · ${sizeText(size.unique)} unique here${size.partial ? " · size partial (60-second limit)" : ""}${reasons.length ? ` · ${reasons.join("; ")}` : ""}`);
+    for (const repo of repos) {
       const target = targetFor(join(worktreeRoot, name), repo);
       if (!existsSync(join(target, ".git"))) continue;
       const entries = entriesAt(target), db = entries.get("DB_NAME")?.value;
@@ -231,17 +471,24 @@ function list() {
       console.log(`${name} / ${repo}: ${db ? `DB_NAME=${db}` : "no DB_NAME"} ${ports}${shared ? " SHARES MAIN DATABASE" : ""}${old}`);
     }
   }
+  console.log(`Folders: ${names.length}. ${[...counts].map(([label, count]) => `${label}: ${count}`).join(" · ")}.`);
+  console.log(`Disk estimate${sizePartial ? " (PARTIAL: 60-second limit reached; totals include scanned files only)" : ""}: ${sizeText(uniqueBytes)} unique file data; ${sizeText(logicalBytes)} logical size (hard-linked package files count once in unique total).`);
 }
 
 try {
   const [command, name] = args;
   if (command === "list") list();
+  else if (command === "doctor") {
+    const target = args.slice(1).find(value => !value.startsWith("--"));
+    if (target && !/^[a-z0-9][a-z0-9_-]*$/i.test(target)) throw new Error(`Invalid worktree name '${target}'`);
+    await doctor(target, args.includes("--repair"));
+  }
   else if (command === "clean") clean(args.includes("--yes"));
   else if (["add", "remove", "sync"].includes(command) && name && /^[a-z0-9][a-z0-9_-]*$/i.test(name)) {
     if (command === "add") await add(name);
     else if (command === "sync") sync(name);
     else remove(name);
-  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] [--root <workspace>] | wt list | wt sync <name> | wt remove <name> | wt clean [--yes] [--keep a,b]");
+  } else throw new Error("Usage: pnpm worktree add <name> [--apps apps/a,apps/b] | worktree doctor [<name> [--repair]] | worktree list (size scan capped at 60s) | worktree sync <name> | worktree remove <name> | worktree clean [--yes] [--keep a,b]");
 } catch (error) {
   console.error(`wt: ${error.message}`);
   process.exitCode = 1;

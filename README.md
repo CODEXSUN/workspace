@@ -26,3 +26,11 @@ Use Node 26 and pnpm 12. From the workspace root run `pnpm install`. For the nes
 - Root checks: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm build`.
 
 See each package README for environment and test details.
+
+## Finish a task and release it
+
+Workers put one `assist/changes/T<n>.md` file in the task branch with `Title`, `Database: Yes|No`, and a `Points` bullet list. For a database change, include `Migration` and `Existing data` lines. Workers do not edit release versions, README version text, or changelogs.
+
+Before reporting, run `pnpm ready --report report.md` from the workspace root, or `pnpm ready <repo-path> --report report.md` for a nested repository or a repository with its own remote. It requires clean task worktrees, takes in the newest tracked main, checks merge-tree against other task worktrees with change files, scans changed files for secrets, then runs the shared UI build when present, typecheck, changed tests when the repo runner supports them (otherwise the full tests), and build. The output is the report check block. A red item means the branch is not ready to report.
+
+Only Sutra, Ara, or Zley run `pnpm accept <repo-path> <task-commit>` from that repository's clean `main` checkout, with `CODEXSUN_RELEASE_APPROVER` set to their own name. Accept fast-forwards only, consumes the task change file, assigns the next version and release reference, writes the changelog entry, runs the version check, and asks before a normal push. It never force-pushes. Release writers share a lock across linked worktrees. If the push is declined or rejected, the checked release commit stays local for the lead to review or retry.

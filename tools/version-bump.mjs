@@ -6,6 +6,7 @@ import { basename, dirname, relative, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { formatChangelogCommitSubject, parseLatestVersionedChangelogEntry, releaseReference } from "./changelog.mjs";
+import { acquireReleaseLock } from "./release-lock.mjs";
 
 const ROOT = resolve(import.meta.dirname, "..");
 const CHANGELOG_FILE = "assist/documentation/CHANGELOG.md";
@@ -482,16 +483,21 @@ function walkDirs(rootDir) {
   return result;
 }
 
-function updateChangelog(rootDir, currentVersion, nextVersion, title, databaseUpdate, oldContent, cleanStart = false) {
+function updateChangelog(rootDir, currentVersion, nextVersion, title, databaseUpdate, oldContent, cleanStart = false, release = {}) {
   const file = resolve(rootDir, CHANGELOG_FILE);
   const eol = getEol(oldContent);
   const reference = releaseReference(nextVersion);
+  if (databaseUpdate.hasUpdate && (!release.migration || !release.existingData)) {
+    throw new Error("Database update Yes requires Migration and Existing data details in the accepted task change file.");
+  }
   let content = updateVersionState(oldContent, nextVersion, eol);
   const stamp = formatLocalTimestamp(new Date());
   const entry = [
     `## v-${nextVersion}`, "", `### [v ${nextVersion}] ${stamp} - ${title}`, "",
-    "#### Database Changes", "", `- Database update: ${databaseUpdate.hasUpdate ? "Yes" : "No"}.`, "",
+    "#### Database Changes", "", `- Database update: ${databaseUpdate.hasUpdate ? "Yes" : "No"}.`,
+    ...(databaseUpdate.hasUpdate ? [`- Migration: ${release.migration}`, `- Existing data: ${release.existingData}`] : []), "",
     "#### App Codebase Changes", "", `- Bumped all repository packages to ${nextVersion}.`,
+    ...(release.points ?? []).map((point) => `- ${String(point).replace(/^[-*]\s*/u, "").trim()}`).filter((line) => line !== "- "),
     ...(cleanStart ? [`- Numbering starts again; before: ${currentVersion}.`] : []), "",
   ].join(eol);
   const marker = content.search(/^## (?:v-)?\d+\.\d+\.\d+/mu);
@@ -502,11 +508,7 @@ function updateChangelog(rootDir, currentVersion, nextVersion, title, databaseUp
 
 export function bumpNextVersion(rootDir = process.cwd(), title = "version update", options = {}) {
   const repo = resolve(rootDir);
-  const lock = resolve(repo, ".version-bump.lock");
-  try { mkdirSync(lock); } catch (error) {
-    if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") throw new Error("Another version bump is running for this repository.");
-    throw error;
-  }
+  const unlock = options.lockHeld ? () => {} : acquireReleaseLock(repo, "version bump");
   try {
     const { files, manifests, version: currentVersion } = versionInfo(repo);
     const logFile = resolve(repo, CHANGELOG_FILE);
@@ -528,7 +530,7 @@ export function bumpNextVersion(rootDir = process.cwd(), title = "version update
       contents.set(file, `${JSON.stringify(pkg, null, 2)}\n`);
       void oldPackageVersion;
     }
-    const changelog = updateChangelog(repo, currentVersion, next, title, databaseUpdate, oldLog, Boolean(options.startVersion));
+    const changelog = updateChangelog(repo, currentVersion, next, title, databaseUpdate, oldLog, Boolean(options.startVersion), options);
     if (oldLogFile === rootLog) {
       const documentationDir = dirname(logFile);
       mkdirSync(documentationDir, { recursive: true });
@@ -543,7 +545,7 @@ export function bumpNextVersion(rootDir = process.cwd(), title = "version update
     updateNestedVersionFiles(repo, next);
     writeFileSync(logFile, changelog.content, "utf8");
     return { currentVersion, nextVersion: next, reference: releaseReference(next), databaseUpdate, subject: changelog.subject, packageFiles: files };
-  } finally { rmSync(lock, { recursive: true, force: true }); }
+  } finally { unlock(); }
 }
 
 export function describeBump(rootDir = process.cwd(), title = "version update", options = {}) {
@@ -617,7 +619,12 @@ async function main() {
   const repoArg = getRepositoryArg(args);
   const repo = resolve(repoArg ?? process.cwd());
   const title = parseTitleArg(args);
-  const options = { databaseUpdate: parseDatabaseUpdateArg(args), startVersion: flagValue(args, "--start") };
+  const options = {
+    databaseUpdate: parseDatabaseUpdateArg(args),
+    startVersion: flagValue(args, "--start"),
+    migration: flagValue(args, "--migration"),
+    existingData: flagValue(args, "--existing-data"),
+  };
   const dryRun = args.includes("--dry-run");
   const yes = args.includes("--yes");
   if (dryRun && yes) throw new Error("Choose either --yes or --dry-run.");
