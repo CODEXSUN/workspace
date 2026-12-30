@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.8
+Current version: 2.0.9
 
-Release tag: v-2.0.8
+Release tag: v-2.0.9
 
-Changelog label: v 2.0.8
+Changelog label: v 2.0.9
 
-Reference: #2.0.8
+Reference: #2.0.9
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,19 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.9
+
+### [v 2.0.9] 2026-12-30 12:28 pm - Keep desk addresses and list state in the URL
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.9.
+- Generated apps use router-backed desk and list addresses. Admin sign-in replaces the login address with the admin desk, and valid deep links survive refresh (T635).
 
 ## v-2.0.8
 
