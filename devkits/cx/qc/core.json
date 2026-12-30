@@ -1,6 +1,14 @@
 {
   "version": "1.0.5",
   "brand": "Core",
+  "testCopy": {
+    "version": "1.0.5",
+    "database": "core_cx_6989fccf_test",
+    "port": 5191,
+    "cwd": "D:/cx-app/core",
+    "args": ["D:/cx-app/core/start.mjs", "5191", "1.0.5", "core_cx_6989fccf_test"],
+    "releaseMetadataPath": "D:/cx-app/core/1.0.5/release.json"
+  },
   "home": { "user": "/app", "admin": "/admin" },
   "pages": [
     { "path": "/app", "role": "user" },

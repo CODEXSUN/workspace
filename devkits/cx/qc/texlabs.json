@@ -1,6 +1,15 @@
 {
   "version": "2.0.7",
   "brand": "ALTEX LABS",
+  "testCopy": {
+    "version": "2.0.7",
+    "database": "texlabs_t687_cb294f8e_test",
+    "port": 5054,
+    "cwd": "C:/workspace/worktree/cxship-t687",
+    "args": ["reports/T687/run-test.mjs"],
+    "releaseMetadataPath": "D:/cx-app/texlabs/2.0.7/release.json",
+    "databaseSource": { "path": "C:/workspace/worktree/cxship-t687/reports/T687/test-db.json", "property": "database" }
+  },
   "home": { "user": "/app", "admin": "/admin" },
   "pages": [
     { "path": "/app", "role": "user" },
@@ -32,8 +41,5 @@
     "sortLabel": "Name",
     "nextLabel": "Next",
     "emptyText": "No"
-  },
-  "notNeeded": {
-    "QC06": "The clients list hides pagination until more than 100 records; this disposable test copy has fewer rows, so no second page can be exercised without adding unrelated seed data."
   }
 }

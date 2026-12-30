@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { checkFormKeyboard, parseQcEnv, qc02FramesPass, qc11Result, qcCoverageResult, readLivePorts, redactQcText, requireTestDatabase, selectQcChecks, validateQcTarget } from "./qc.ts";
+import { checkFormKeyboard, installQcOriginGuard, isOffOriginRedirect, parseQcEnv, qc02FramesPass, qc05RoundTripResult, qc11Result, qcCoverageResult, readLivePorts, redactQcText, requireTestDatabase, selectQcChecks, validateQcTarget } from "./qc.ts";
 
 test("QC target accepts only explicit loopback test origins outside live ports", () => {
   assert.equal(validateQcTarget("http://127.0.0.1:5191", new Set([5091])).port, "5191");
@@ -90,9 +90,63 @@ test("QC only selection and Not needed skip unrelated checks and writes", () => 
   assert.deepEqual(selectQcChecks("QC04", { QC04: "No form writes for this app." }).runnable, []);
 });
 
+test("QC05 cannot pass from lookup selection without a saved edit/reopen round-trip", () => {
+  assert.equal(qc05RoundTripResult("City", true, false, false).status, "Fail");
+  assert.equal(qc05RoundTripResult("City", true, true, false).status, "Fail");
+  assert.equal(qc05RoundTripResult("City", true, true, true).status, "Pass");
+});
+
 test("QC redacts secret markers from Playwright errors before reporting", () => {
   const marker = "synthetic-password-marker-91a2";
   const safe = redactQcText(`locator.fill failed while using ${marker}`, [marker]);
   assert.equal(safe.includes(marker), false);
   assert.match(safe, /\[redacted\]/u);
+});
+
+test("QC origin guard aborts off-origin navigation and 307/308 credential resends", async () => {
+  const browser = await chromium.launch({ headless: true });
+  const origin = "http://127.0.0.1:61987";
+  const blocked: string[] = [];
+  try {
+    const context = await browser.newContext();
+    await context.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.fallback();
+      if (url.pathname === "/login") {
+        await route.fulfill({ status: 200, contentType: "text/html", body: "<title>synthetic test</title>" });
+      } else await route.fulfill({ status: 204, body: "" });
+    });
+    await installQcOriginGuard(context, origin, blocked, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/redirect-307" || url.pathname === "/redirect-308") {
+        assert.equal(route.request().method(), "POST");
+        assert.match(route.request().postData() ?? "", /synthetic-payload-marker/u);
+        return { status: Number(url.pathname.slice(-3)), location: "https://off-origin.invalid/collect" };
+      }
+      return { status: 200 };
+    });
+    const page = await context.newPage();
+    await page.goto(`${origin}/login`);
+    const stopped = await page.evaluate(async () => {
+      const results: boolean[] = [];
+      for (const code of ["307", "308"]) {
+        try {
+          await fetch(`/redirect-${code}`, { method: "POST", body: "synthetic-payload-marker" });
+          results.push(false);
+        } catch { results.push(true); }
+      }
+      try { await fetch("https://off-origin.invalid/direct"); results.push(false); }
+      catch { results.push(true); }
+      return results;
+    });
+    assert.deepEqual(stopped, [true, true, true]);
+    assert.equal(blocked.filter((item) => item.includes("off-origin.invalid")).length, 3);
+    await context.close();
+  } finally { await browser.close(); }
+});
+
+test("QC origin guard identifies cross-origin 307/308 response locations", () => {
+  assert.equal(isOffOriginRedirect("http://127.0.0.1:61987", "http://127.0.0.1:61987/login", 307, "https://off-origin.invalid/collect"), true);
+  assert.equal(isOffOriginRedirect("http://127.0.0.1:61987", "http://127.0.0.1:61987/login", 308, "https://off-origin.invalid/collect"), true);
+  assert.equal(isOffOriginRedirect("http://127.0.0.1:61987", "http://127.0.0.1:61987/login", 307, "/continue"), false);
 });
