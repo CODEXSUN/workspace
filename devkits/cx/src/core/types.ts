@@ -38,6 +38,8 @@ export type EntityConfig = {
   /** Optional grouped module path beneath api/web/shared module roots (e.g. common/location). */
   group?: string;
   reservedDefault?: boolean;
+  /** Module owns a production reference data file named <slug>.reference.ts. */
+  referenceData?: boolean;
   label: string;
   singular: string;
   fields: Field[];

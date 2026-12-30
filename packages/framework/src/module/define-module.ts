@@ -36,6 +36,8 @@ export type ModuleReference = {
   label: string;
   target: string;
   title: string;
+  /** Ancestor labels, each joined through the named UUID reference field. */
+  trail?: Array<{ field: string; table: string; title: string }>;
 };
 
 /** Shared id hydration and server search for generated reference lookups. */
@@ -45,6 +47,44 @@ export async function lookupReference(
   query: { search?: string; ids?: string },
   firmId?: number,
 ): Promise<Array<{ value: string; label: string }>> {
+  const trail = reference.trail ?? [];
+  async function withAncestry(rows: Array<Record<string, unknown>>) {
+    if (!rows.length) return [];
+    const labels = rows.map((row) => [String(row[reference.title] ?? "")]);
+    let parentIds = trail.length ? rows.map((row) => String(row[trail[0]?.field] ?? "")) : [];
+    for (const [index, item] of trail.entries()) {
+      const nextField = trail[index + 1]?.field;
+      const fields = ["uuid", item.title, ...(nextField ? [nextField] : [])];
+      const uniqueParentIds = [...new Set(parentIds.filter(Boolean))];
+      if (!uniqueParentIds.length) {
+        labels.forEach((label) => {
+          label.push("");
+        });
+        parentIds = [];
+        continue;
+      }
+      let queryRows = db
+        .selectFrom(physicalTable(item.table))
+        .select(fields as never)
+        .where("uuid", "in", uniqueParentIds);
+      if (firmId !== undefined) queryRows = queryRows.where("firm_id", "=", firmId);
+      const found = (await queryRows.execute()) as unknown as Array<Record<string, unknown>>;
+      const byUuid = new Map(found.map((row) => [String(row.uuid), row]));
+      const nextParentIds: string[] = [];
+      rows.forEach((_row, rowIndex) => {
+        const parentId = parentIds[rowIndex] ?? "";
+        const parent = byUuid.get(parentId);
+        labels[rowIndex]?.push(String(parent?.[item.title] ?? ""));
+        nextParentIds.push(nextField ? String(parent?.[nextField] ?? "") : "");
+      });
+      parentIds = nextParentIds;
+    }
+    return rows.map((row, index) => ({
+      value: String(row.uuid),
+      label: (labels[index] ?? []).filter(Boolean).join(" / "),
+    }));
+  }
+  const targetFields = ["uuid", reference.title, ...(trail[0] ? [trail[0].field] : [])];
   if (query.ids !== undefined) {
     const requested = query.ids.split(",").filter(Boolean);
     const ids = [...new Set(requested)];
@@ -57,30 +97,28 @@ export async function lookupReference(
     if (!ids.length) return [];
     let rowsQuery = db
       .selectFrom(physicalTable(reference.table))
-      .select(["uuid", reference.title])
+      .select(targetFields as never)
       .where("uuid", "in", ids);
     if (firmId !== undefined) rowsQuery = rowsQuery.where("firm_id", "=", firmId);
-    const rows = await rowsQuery.orderBy(reference.title).execute();
-    return rows.map((row) => ({
-      value: String(row.uuid),
-      label: String(row[reference.title] ?? ""),
-    }));
+    const rows = (await rowsQuery.orderBy(reference.title).execute()) as unknown as Array<
+      Record<string, unknown>
+    >;
+    return withAncestry(rows);
   }
   const search = query.search?.trim() ?? "";
   if (search.length > 200)
     throw new HttpError(422, "invalid", "Reference search is limited to 200 characters.");
   let rows = db
     .selectFrom(physicalTable(reference.table))
-    .select(["uuid", reference.title])
+    .select(targetFields as never)
     .where("deleted_at", "is", null)
     .where("is_active", "=", true);
   if (firmId !== undefined) rows = rows.where("firm_id", "=", firmId);
   if (search) rows = rows.where(reference.title, "like", `%${search.replace(/[\\%_]/gu, "\\$&")}%`);
-  const found = await rows.orderBy(reference.title).limit(50).execute();
-  return found.map((row) => ({
-    value: String(row.uuid),
-    label: String(row[reference.title] ?? ""),
-  }));
+  const found = (await rows.orderBy(reference.title).limit(50).execute()) as unknown as Array<
+    Record<string, unknown>
+  >;
+  return withAncestry(found);
 }
 
 /** A child module mounted under one field of its parent record. */
@@ -137,13 +175,7 @@ export type ModuleOptions<T extends BaseRecord> = {
   /** Optional fields unique within a firm; soft-deleted rows release their value. */
   uniqueWithinFirm?: string[];
   /** References validated against their target tables by the shared service. */
-  references?: Array<{
-    field: string;
-    table: string;
-    label: string;
-    target: string;
-    title: string;
-  }>;
+  references?: ModuleReference[];
   /** Child record modules saved with this parent in one transaction. */
   lines?: ModuleLine[];
   /** Parent module name for a module used only as a child row. */
@@ -192,7 +224,7 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
     firmScopedTables?: ReadonlySet<string>,
   ): Service<T>;
   incomingReferences: Array<{ field: string; table: string; label: string }>;
-  references: Array<{ field: string; table: string; label: string; target: string; title: string }>;
+  references: ModuleReference[];
   /** Saves sample rows through the service (same rules, e.g. hashing). Rows that clash are skipped. */
   seed(db: MigrationDb, rows: Array<Record<string, unknown>>, firmId?: number): Promise<void>;
 };
@@ -271,7 +303,9 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     ...(options.lineOf ? { lineOf: options.lineOf } : {}),
     permissions: options.lineOf
       ? []
-      : modulePermissions(options.name).filter((key) => keepExportRight || !key.endsWith(".export")),
+      : modulePermissions(options.name).filter(
+          (key) => keepExportRight || !key.endsWith(".export"),
+        ),
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
     incomingReferences: [],

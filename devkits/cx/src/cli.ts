@@ -29,6 +29,7 @@ function parseOptions(args: string[]) {
     columns?: 1 | 2;
     group?: string;
     reservedDefault?: boolean;
+    referenceData?: boolean;
     unique: string[];
   } = {
     dryRun: false,
@@ -60,6 +61,7 @@ function parseOptions(args: string[]) {
     else if (arg === "--desk") options.desk = args[++index];
     else if (arg === "--group") options.group = args[++index];
     else if (arg === "--reserved-default") options.reservedDefault = true;
+    else if (arg === "--reference-data") options.referenceData = true;
     else if (arg === "--line-of") {
       if (!args[index + 1] || args[index + 1].startsWith("--"))
         fail("--line-of requires a parent module.");
@@ -67,10 +69,10 @@ function parseOptions(args: string[]) {
     } else if (arg === "--routes") options.routes = true;
     else if (arg === "--repository") options.repository = true;
     else if (arg === "--unique") {
-      if (!args[index + 1] || args[index + 1].startsWith("--")) fail("--unique requires field+field.");
+      if (!args[index + 1] || args[index + 1].startsWith("--"))
+        fail("--unique requires field+field.");
       options.unique.push(args[++index]!);
-    }
-    else if (arg === "--fields") index += 1;
+    } else if (arg === "--fields") index += 1;
     else if (arg.startsWith("--logo=")) options.logo = arg.slice(7);
     else positional.push(arg);
   }

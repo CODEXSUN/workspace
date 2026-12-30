@@ -127,9 +127,19 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     _values?: Readonly<Values>,
   ): Promise<void> {}
 
-  private rejectReservedDefault(record: T) {
-    if (this.deps.reservedDefault && Number((record as { id?: unknown }).id) === 1)
-      throw new HttpError(409, "conflict", "The default row cannot be changed.");
+  private async rejectReservedDefault(
+    uuid: string,
+    record: T,
+    db: import("../database/connection.ts").MigrationDb,
+    actor: Actor,
+  ) {
+    if (!this.deps.reservedDefault) return;
+    const visibleId = Number((record as { id?: unknown }).id);
+    const id =
+      Number.isInteger(visibleId) && visibleId > 0
+        ? visibleId
+        : await this.internalId(uuid, db, true, actor);
+    if (id === 1) throw new HttpError(409, "conflict", "The default row cannot be changed.");
   }
 
   list(query: ListQuery, actor?: Actor): Promise<ListResult<T>> {
@@ -198,7 +208,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
-      this.rejectReservedDefault(locked);
+      await this.rejectReservedDefault(uuid, locked, db, actor);
       await this.guardLocked("update", locked, actor, db, input as Values);
       await this.validateReferences(values, locked as unknown as Values, db, actor);
       if (!this.deps.lines?.length) {
@@ -246,7 +256,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     await this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
-      this.rejectReservedDefault(locked);
+      await this.rejectReservedDefault(uuid, locked, db, actor);
       await this.guardLocked("delete", locked, actor, db);
       await this.ensureNotReferenced(uuid, db, actor);
       if (!this.deps.lines?.length) {
@@ -270,7 +280,7 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
     return this.inTransaction(actor, async (repo, log, db) => {
       const current = await repo.lock(uuid, true);
       if (!current) throw this.notFound();
-      this.rejectReservedDefault(current);
+      await this.rejectReservedDefault(uuid, current, db, actor);
       await this.guardLocked("restore", current, actor, db);
       let values: Values = {};
       let snapshot: Values | undefined;

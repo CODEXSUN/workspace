@@ -14,6 +14,7 @@ type Module = {
   slug: string;
   group?: string;
   reservedDefault?: boolean;
+  referenceData?: boolean;
   kind?: string;
   lineOf?: string;
   desk?: string;
@@ -272,7 +273,9 @@ export function checkApp(root: string, appSlug: string): number {
   for (const base of ["api/src/modules", "web/src/modules", "shared"]) {
     const dir = join(appRoot, base);
     if (!existsSync(dir)) continue;
-    const expectedPaths = new Set(modules.map((item) => join(item.group ?? "", item.slug).replaceAll("\\", "/")));
+    const expectedPaths = new Set(
+      modules.map((item) => join(item.group ?? "", item.slug).replaceAll("\\", "/")),
+    );
     const walk = (current: string, relativePath = "") => {
       for (const entry of readdirSync(current, { withFileTypes: true })) {
         if (!entry.isDirectory() || entry.name === "node_modules") continue;
@@ -299,6 +302,7 @@ export function checkApp(root: string, appSlug: string): number {
     const expected = [
       contract,
       ...MODULE_FILES.map((part) => join(apiDir, `${m}.${part}.ts`)),
+      ...(module.referenceData ? [join(apiDir, `${m}.reference.ts`)] : []),
       ...(module.routes ? [join(apiDir, `${m}.routes.ts`)] : []),
       ...(module.repository ? [join(apiDir, `${m}.repository.ts`)] : []),
       ...later,
