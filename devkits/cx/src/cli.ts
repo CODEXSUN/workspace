@@ -12,6 +12,7 @@ import { makeModule } from "./make-module.ts";
 import { makePage } from "./make-page.ts";
 import { measureApp } from "./measure.ts";
 import { publishStubs } from "./stubs.ts";
+import { qcExitCode, runQc } from "./qc.ts";
 
 function parseOptions(args: string[]) {
   const options: {
@@ -119,6 +120,18 @@ async function run() {
     if (checkApp(root, slug(positional[1]))) process.exitCode = 1;
     return;
   }
+  if (positional[0] === "qc" && positional[1]) {
+    const args = process.argv.slice(2);
+    const rawUrlAt = args.indexOf("--url");
+    const url = rawUrlAt >= 0 ? args[rawUrlAt + 1] : undefined;
+    const onlyAt = args.indexOf("--only");
+    const only = onlyAt >= 0 ? args[onlyAt + 1] : undefined;
+    if (onlyAt >= 0 && (!only || !["QC01", "QC02", "QC03", "QC04", "QC05", "QC06", "QC09", "QC10", "QC11"].includes(only)))
+      fail("--only must name one QC check, such as QC03.");
+    const report = await runQc(root, slug(positional[1]), url, only as Parameters<typeof runQc>[3]);
+    process.exitCode = qcExitCode(report.checks);
+    return;
+  }
   if (positional[0] === "measure" && positional[1]) {
     const args = positional.slice(2);
     const option = (name: string) => {
@@ -134,7 +147,7 @@ async function run() {
   }
   if (positional[0] !== "make")
     fail(
-      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--group common/location] [--reserved-default] [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
+      'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" [--group common/location] [--reserved-default] [--desk user|admin|sa] [--table <t>] [--routes] [--repository] | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | qc <app> [--url http://127.0.0.1:<port>] [--only QC03] | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
     );
   if (positional[1] === "app" && positional[2]) return makeApp(positional[2], options);
   if (positional[1] === "migration" && positional[2] && positional[3] && positional[4])
@@ -154,7 +167,7 @@ async function run() {
     return makePage(positional[2], positional[3], args[fieldsIndex + 1], options);
   }
   fail(
-    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
+    'Usage: pnpm cx make app <name> [--port N] [--prefix xx|none] [--logo <designer folder>] | make module <app> <entity> --fields "name:text" | make page <app> <entity> --fields "name:text" | make migration <app> <module> <name> | migrate[:status|:rollback [--step N]|:fresh] <app> | db:prefix <app> <xx|none> | db:compare <app> [--list-leftovers] | db:compare --list-leftovers | check <app> | qc <app> [--url http://127.0.0.1:<port>] [--only QC03] | measure <app> --url <origin> [--storage-state <file>] [--widths 1366,1920,820,375] | pnpm cx list',
   );
 }
 

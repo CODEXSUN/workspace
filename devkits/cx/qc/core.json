@@ -1,0 +1,43 @@
+{
+  "version": "1.0.5",
+  "brand": "Core",
+  "testCopy": {
+    "version": "1.0.5",
+    "database": "core_cx_6989fccf_test",
+    "port": 5191,
+    "cwd": "D:/cx-app/core",
+    "args": ["D:/cx-app/core/start.mjs", "5191", "1.0.5", "core_cx_6989fccf_test"],
+    "releaseMetadataPath": "D:/cx-app/core/1.0.5/release.json"
+  },
+  "home": { "user": "/app", "admin": "/admin" },
+  "pages": [
+    { "path": "/app", "role": "user" },
+    { "path": "/admin", "role": "admin" },
+    { "path": "/app/country", "role": "user" },
+    { "path": "/app/state", "role": "user" }
+  ],
+  "form": {
+    "path": "/app/country/new",
+    "listPath": "/app/country",
+    "role": "user",
+    "apiPath": "/api/country",
+    "recordTextField": "name",
+    "fields": [
+      { "name": "code", "value": "QC{run}" },
+      { "name": "name", "value": "QC Country {run}" }
+    ],
+    "lookup": {
+      "path": "/app/state/new",
+      "label": "Country",
+      "query": "QC Country {run}",
+      "selected": "QC Country {run}"
+    }
+  },
+  "list": {
+    "path": "/app/state?perPage=10",
+    "searchSelector": "input[placeholder*='Search' i]",
+    "sortLabel": "Name",
+    "nextLabel": "Next",
+    "emptyText": "No"
+  }
+}

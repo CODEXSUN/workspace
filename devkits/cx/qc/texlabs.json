@@ -1,0 +1,45 @@
+{
+  "version": "2.0.7",
+  "brand": "ALTEX LABS",
+  "testCopy": {
+    "version": "2.0.7",
+    "database": "texlabs_t687_cb294f8e_test",
+    "port": 5054,
+    "cwd": "C:/workspace/worktree/cxship-t687",
+    "args": ["reports/T687/run-test.mjs"],
+    "releaseMetadataPath": "D:/cx-app/texlabs/2.0.7/release.json",
+    "databaseSource": { "path": "C:/workspace/worktree/cxship-t687/reports/T687/test-db.json", "property": "database" }
+  },
+  "home": { "user": "/app", "admin": "/admin" },
+  "pages": [
+    { "path": "/app", "role": "user" },
+    { "path": "/admin", "role": "admin" },
+    { "path": "/app/clients", "role": "user" },
+    { "path": "/admin/users", "role": "admin" },
+    { "path": "/app/test-requests", "role": "user" }
+  ],
+  "form": {
+    "path": "/app/clients/new",
+    "listPath": "/app/clients",
+    "role": "user",
+    "apiPath": "/api/clients",
+    "recordTextField": "name",
+    "fields": [
+      { "name": "name", "value": "QC Sample Client {run}" },
+      { "name": "city", "label": "City", "type": "lookup", "value": "Coimbatore" }
+    ],
+    "lookup": {
+      "path": "/app/clients/new",
+      "label": "City",
+      "query": "Coimbatore",
+      "selected": "Coimbatore"
+    }
+  },
+  "list": {
+    "path": "/app/clients?perPage=10",
+    "searchSelector": "input[placeholder*='Search' i]",
+    "sortLabel": "Name",
+    "nextLabel": "Next",
+    "emptyText": "No"
+  }
+}
