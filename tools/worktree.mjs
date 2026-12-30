@@ -151,6 +151,7 @@ async function add(name) {
     if (plan.kind === "missing") continue;
     console.log(`    created ${to}${plan.values.has("DB_NAME") ? ` (DB_NAME=${plan.values.get("DB_NAME")})` : ""}`);
     if (plan.remoteDatabaseSkipped) console.log("    local DB host is not loopback; kept blank .env.example database values");
+    if (plan.localDatabaseUnsupported) console.log("    local DB values use unsupported dotenv quoting; kept blank .env.example database values");
     for (const file of configPaths(target))
       if (hasFixedWebPort(read(file))) console.warn(`  WARNING: ${file}: web:dev here still talks to the main server`);
   }
@@ -303,7 +304,8 @@ function clean(yes) {
   const privateByName = privateFilesByWorktree();
   let gone = 0, stay = 0;
   for (const name of directories(worktreeRoot)) {
-    const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"] : keepReasons(name, { privatePaths: privateByName ? privateByName.get(name) ?? [] : undefined });
+    const reasons = keep.has(name) ? ["main folder of the app, or named with --keep"]
+      : keepReasons(name, { probeInUse: yes, privatePaths: privateByName ? privateByName.get(name) ?? [] : undefined });
     const category = cleanCategory(reasons);
     counts.set(category, (counts.get(category) ?? 0) + 1);
     if (reasons.length) { console.log(`  stays  ${name} [${category}]: ${reasons.join("; ")}`); stay++; continue; }

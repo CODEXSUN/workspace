@@ -11,7 +11,9 @@ export function envEntries(text) {
   for (const match of text.matchAll(assignment)) {
     const raw = match[3];
     const quote = raw.startsWith('"') || raw.startsWith("'") ? raw[0] : "";
-    entries.set(match[2], { value: quote ? raw.slice(1, -1) : raw, line: text.slice(0, match.index).split("\n").length });
+    let value = quote ? raw.slice(1, -1) : raw.trim();
+    if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
+    entries.set(match[2], { value, line: text.slice(0, match.index).split("\n").length });
   }
   return entries;
 }
@@ -53,39 +55,54 @@ const safeFallbackKeys = new Set([
 function encodedEnvValue(value) {
   return `"${String(value).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
 }
-function setEnvValue(text, key, value) {
+function localDatabaseEnvValue(value) {
+  const text = String(value);
+  if (/[\r\n]/.test(text)) return null;
+  // Dotenv single quotes preserve backslashes, hashes, and double quotes literally.
+  if (!text.includes("'")) return `'${text}'`;
+  // Double quotes are safe only when dotenv won't interpret or retain an escape.
+  if (!text.includes('"') && !/\\[nr]/.test(text)) return `"${text}"`;
+  return null;
+}
+function setEnvValue(text, key, value, encode = encodedEnvValue) {
   let found = false;
   const updated = text.replace(assignment, (line, prefix, name, _raw, suffix, end) => {
     if (name !== key) return line;
     found = true;
-    return `${prefix}${encodedEnvValue(value)}${suffix}${end}`;
+    return `${prefix}${encode(value)}${suffix}${end}`;
   });
   if (found) return updated;
   const newline = text.includes("\r\n") ? "\r\n" : "\n";
-  return `${updated}${updated && !updated.endsWith("\n") ? newline : ""}${key}=${encodedEnvValue(value)}${newline}`;
+  return `${updated}${updated && !updated.endsWith("\n") ? newline : ""}${key}=${encode(value)}${newline}`;
 }
 
-/** Start from the tracked example; copy only local DB credentials from an untracked .env. */
-export function mergeLocalDatabaseAccess(example, localEnv) {
+function localDatabaseOverlay(example, localEnv) {
   const entries = envEntries(localEnv);
-  if (!isLoopbackHost(entries.get("DB_HOST")?.value)) return example;
+  if (!isLoopbackHost(entries.get("DB_HOST")?.value)) return { text: example, skipped: "remote" };
+  const copied = localDatabaseKeys.filter(key => entries.has(key)).map(key => [key, entries.get(key).value]);
+  if (copied.some(([, value]) => localDatabaseEnvValue(value) === null))
+    return { text: example, skipped: "unsupported" };
   let result = example;
-  for (const key of localDatabaseKeys) if (entries.has(key)) result = setEnvValue(result, key, entries.get(key).value);
-  return result;
+  for (const [key, value] of copied) result = setEnvValue(result, key, value, localDatabaseEnvValue);
+  return { text: result, skipped: null };
 }
+/** Start from the tracked example; copy only round-trippable local DB credentials. */
+export function mergeLocalDatabaseAccess(example, localEnv) { return localDatabaseOverlay(example, localEnv).text; }
 
 /** Repos without an example get an allowlisted local template, never copied tokens or app passwords. */
-export function safeFallbackEnv(localEnv) {
+function safeFallback(localEnv) {
   const entries = envEntries(localEnv);
   const localDatabase = isLoopbackHost(entries.get("DB_HOST")?.value);
+  const unsupported = localDatabase && localDatabaseKeys.some(key => entries.has(key) && localDatabaseEnvValue(entries.get(key).value) === null);
   const lines = [];
   for (const [key, { value }] of entries) {
-    if (localDatabaseKeys.includes(key) && !localDatabase) continue;
+    if (localDatabaseKeys.includes(key) && (!localDatabase || unsupported)) continue;
     if (!safeFallbackKeys.has(key) || (/(?:token|secret|password|api[_-]?key)/i.test(key) && key !== "DB_PASSWORD")) continue;
-    lines.push(`${key}=${encodedEnvValue(value)}`);
+    lines.push(`${key}=${localDatabaseKeys.includes(key) ? localDatabaseEnvValue(value) : encodedEnvValue(value)}`);
   }
-  return lines.length ? `${lines.join("\n")}\n` : "";
+  return { text: lines.length ? `${lines.join("\n")}\n` : "", skipped: unsupported ? "unsupported" : localDatabase ? null : "remote" };
 }
+export function safeFallbackEnv(localEnv) { return safeFallback(localEnv).text; }
 
 export function configuredPorts(entries) {
   return PORT_KEYS.flatMap(key => {
@@ -160,9 +177,9 @@ export async function createWorktreeEnv(source, target, worktree, used, availabl
   const localText = localPath && existsSync(localPath) ? readFileSync(localPath, "utf8") : sourceText;
   const localHost = envEntries(localText).get("DB_HOST")?.value;
   const isExample = source.endsWith(".env.example");
-  const original = isExample
-    ? mergeLocalDatabaseAccess(sourceText, localText)
-    : source.endsWith(".env") ? safeFallbackEnv(sourceText) : sourceText;
+  const overlay = isExample ? localDatabaseOverlay(sourceText, localText)
+    : source.endsWith(".env") ? safeFallback(sourceText) : { text: sourceText, skipped: null };
+  const original = overlay.text;
   const main = envEntries(localText).get("DB_NAME")?.value ?? envEntries(sourceText).get("DB_NAME")?.value;
   const existing = () => {
     const entry = envEntries(readFileSync(target, "utf8")).get("DB_NAME");
@@ -172,7 +189,12 @@ export async function createWorktreeEnv(source, target, worktree, used, availabl
   const plan = await planEnv(original, main, worktree, used, available);
   try { writeFileSync(target, plan.text, { flag: "wx" }); }
   catch (error) { if (error.code === "EEXIST") return existing(); throw error; }
-  return { kind: "created", remoteDatabaseSkipped: Boolean(localHost && !isLoopbackHost(localHost)), ...plan };
+  return {
+    kind: "created",
+    remoteDatabaseSkipped: overlay.skipped === "remote" && Boolean(localHost),
+    localDatabaseUnsupported: overlay.skipped === "unsupported",
+    ...plan,
+  };
 }
 
 /** Fixed Vite ports or proxy targets still refer to the main server. */

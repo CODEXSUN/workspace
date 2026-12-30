@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,6 +11,7 @@ import {
 } from "./worktree-env.mjs";
 
 const free = async () => true;
+const dotenv = createRequire(new URL("../devkits/coditz/package.json", import.meta.url))("dotenv");
 
 test("database names retain the dev suffix and distinguish long and normalized names", () => {
   assert.equal(databaseName("texlabs_dev", "demo"), "texlabs_wt_demo_dev");
@@ -68,12 +70,50 @@ test("worktree env uses the example and overlays only local database access", as
     const result = await createWorktreeEnv(example, target, "safe", new Set(), free, local);
     assert.equal(result.kind, "created");
     const text = readFileSync(target, "utf8");
-    assert.match(text, /DB_HOST="127\.0\.0\.1"/);
-    assert.match(text, /DB_USER="local-user"/);
-    assert.match(text, /DB_PASSWORD="local#db"/);
+    assert.equal(dotenv.parse(text).DB_HOST, "127.0.0.1");
+    assert.equal(dotenv.parse(text).DB_USER, "local-user");
+    assert.equal(dotenv.parse(text).DB_PASSWORD, "local#db");
     assert.match(text, /SA_PASSWORD=\n/);
     assert.match(text, /SERVICE_TOKEN=\n/);
     assert.doesNotMatch(text, /main-secret|main-token/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("local DB values round-trip through dotenv without changing backslashes, hashes, or quotes", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worktree-env-roundtrip-"));
+  try {
+    const example = join(dir, ".env.example"), local = join(dir, ".env"), target = join(dir, "target.env");
+    writeFileSync(example, "DB_HOST=\nDB_PORT=3306\nDB_USER=\nDB_PASSWORD=\nDB_NAME=app_dev\n");
+    const cases = [
+      { source: String.raw`'C:\\db\\path#part"quoted'`, expected: String.raw`C:\\db\\path#part"quoted` },
+      { source: String.raw`"it's # safe"`, expected: "it's # safe" },
+    ];
+    for (const [index, item] of cases.entries()) {
+      writeFileSync(local, `DB_HOST=localhost\nDB_PORT=3306\nDB_USER=fixture\nDB_PASSWORD=${item.source}\nDB_NAME=app_dev\n`);
+      assert.equal(dotenv.parse(readFileSync(local, "utf8")).DB_PASSWORD, item.expected);
+      const result = await createWorktreeEnv(example, target, `roundtrip${index}`, new Set(), free, local);
+      assert.equal(result.localDatabaseUnsupported, false);
+      assert.equal(dotenv.parse(readFileSync(target, "utf8")).DB_PASSWORD, item.expected);
+      assert.equal(dotenv.parse(safeFallbackEnv(readFileSync(local, "utf8"))).DB_PASSWORD, item.expected);
+      rmSync(target);
+    }
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("unsupported local DB quoting is skipped without exposing values", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "worktree-env-unsupported-"));
+  try {
+    const example = join(dir, ".env.example"), local = join(dir, ".env"), target = join(dir, "target.env");
+    writeFileSync(example, "DB_HOST=\nDB_PORT=3306\nDB_USER=\nDB_PASSWORD=\nDB_NAME=app_dev\n");
+    writeFileSync(local, `DB_HOST=localhost\nDB_PORT=3306\nDB_USER=fixture\nDB_PASSWORD="can't unsupported-secret \\\"quoted\\\""\nDB_NAME=app_dev\n`);
+    const result = await createWorktreeEnv(example, target, "unsupported", new Set(), free, local);
+    const output = readFileSync(target, "utf8");
+    assert.equal(result.localDatabaseUnsupported, true);
+    assert.doesNotMatch(output, /unsupported-secret/);
+    assert.equal(dotenv.parse(output).DB_PASSWORD, "");
+    const fallback = safeFallbackEnv(readFileSync(local, "utf8"));
+    assert.equal(dotenv.parse(fallback).DB_PASSWORD, undefined);
+    assert.doesNotMatch(fallback, /unsupported-secret/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -97,7 +137,7 @@ test("remote database credentials stay out of worktree env and are identified wi
 
 test("repos without an example retain only safe local settings", () => {
   const text = safeFallbackEnv("DB_HOST=localhost\nDB_USER=dev\nDB_PASSWORD=pw\nDB_NAME=app_dev\nAPI_PORT=5000\nJWT_SECRET=main-secret\nSERVICE_TOKEN=main-token\nADMIN_PASSWORD=main-admin\n");
-  assert.match(text, /DB_PASSWORD="pw"/);
+  assert.equal(dotenv.parse(text).DB_PASSWORD, "pw");
   assert.match(text, /API_PORT="5000"/);
   assert.doesNotMatch(text, /main-secret|main-token|main-admin/);
   const remote = safeFallbackEnv("DB_HOST=db.example.test\nDB_USER=remote-user\nDB_PASSWORD=remote-password\nDB_NAME=app_dev\nAPI_PORT=5000\n");

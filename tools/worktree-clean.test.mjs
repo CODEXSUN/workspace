@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -33,7 +33,11 @@ test("clean and remove take only finished worktrees", (t) => {
   const old = new Date(Date.now() - 5 * 3600e3);
   for (const name of ["done", "unsaved", "ahead", "dump", "running"]) utimesSync(join(git(at(name), "rev-parse", "--absolute-git-dir"), "logs/HEAD"), old, old);
 
+  const beforePaths = readdirSync(join(root, "worktree")).sort();
+  const beforeRegistrations = git(ui, "worktree", "list", "--porcelain");
   const plan = run(root, "clean").stdout;
+  assert.deepEqual(readdirSync(join(root, "worktree")).sort(), beforePaths, "preview leaves worktree paths unchanged");
+  assert.equal(git(ui, "worktree", "list", "--porcelain"), beforeRegistrations, "preview leaves Git registrations unchanged");
   assert.match(plan, /free +done/);
   assert.match(plan, /stays +unsaved \[unsaved work\]: .*1 unsaved/);
   assert.match(plan, /stays +ahead \[unmerged work\]: .*1 commits not in main/);
