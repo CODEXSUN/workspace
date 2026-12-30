@@ -64,7 +64,9 @@ test("secret scan catches key material and credential assignments without flaggi
     return "API_KEY=replace-me\n";
   });
   assert.deepEqual(findings, ["src/token.ts: possible GitHub token."]);
-  assert.match(scanSecrets([".env.local"], () => "")[0], /credential or private-key file/u);
+  let protectedRead = false;
+  assert.match(scanSecrets([".env.local"], () => { protectedRead = true; return ""; })[0], /credential or private-key file/u);
+  assert.equal(protectedRead, false);
 });
 
 test("secret scan fails closed for unreadable and oversized changed files", () => {
@@ -194,7 +196,7 @@ test("ready checks current review reports from Coditz and ignores closed, cancel
         imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
         messages: [
           { kind: "report", assignment_round: 2, body: `Commit\n- ${"f".repeat(40)}\n` },
-          { kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit: ${commit} on worktree/T2\n` },
+          { kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit: ${commit} (accepted release)\n` },
         ],
       };
     },
@@ -272,7 +274,7 @@ test("ready fails closed without repository evidence, but accepts explicit no-co
 
   const noCode = {
     ...missingParts,
-    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nReview only\n\nCommit: no code\n" }],
+    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nReview only\n\nCommit: none (reason)\n" }],
   };
   assert.deepEqual(await pendingTaskChecks(repo, "HEAD", clientFor(noCode)), []);
   const mixed = {

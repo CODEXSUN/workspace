@@ -29,14 +29,15 @@ function gitResult(repo, args) {
   return { code: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
 }
 
+export function isProtectedSecretPath(file) {
+  const normalized = file.replaceAll("\\", "/");
+  return /(?:^|\/)\.env(?:$|\.(?!example$))/iu.test(normalized) || /\.(?:pem|p12|pfx|key)$/iu.test(normalized);
+}
+
 export function scanSecrets(files, read = (file) => readFileSync(file, "utf8")) {
   const findings = [];
   for (const file of files) {
-    const normalized = file.replaceAll("\\", "/");
-    if (
-      /(?:^|\/)\.env(?:$|\.(?!example$))/iu.test(normalized) ||
-      /\.(?:pem|p12|pfx|key)$/iu.test(normalized)
-    ) {
+    if (isProtectedSecretPath(file)) {
       findings.push(`${file}: credential or private-key file is in the candidate change.`);
       continue;
     }
@@ -157,7 +158,7 @@ function reportCommitContent(body) {
 
 function reportHasExplicitNoCode(body) {
   const content = reportCommitContent(body);
-  return content !== null && /^(?:[-*]\s*)?(?:none|no code|review-only)[.!]?$/iu.test(content);
+  return content !== null && /^(?:[-*]\s*)?(?:none|no code|review-only)(?:\s*\([^()\r\n]*\))?[.!]?$/iu.test(content);
 }
 
 function reportCommitHashes(body) {
@@ -166,6 +167,7 @@ function reportCommitHashes(body) {
   const hashes = [...new Set(content.match(/\b[\da-f]{7,64}\b/giu) ?? [])].map((hash) => hash.toLowerCase());
   if (!hashes.length) return [];
   const rest = content.replace(/\b[\da-f]{7,64}\b/giu, "")
+    .replace(/\s*\([^()\r\n]*\)/gu, "")
     .replace(/\bon\s+[\w./\\-]+/giu, "")
     .replace(/[\s`*_>#:-]/gu, "");
   return rest ? [] : hashes;

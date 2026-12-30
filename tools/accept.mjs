@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { isAbsolute, join, resolve } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { checkVersions } from "./check-versions.mjs";
 import { acquireReleaseLock } from "./release-lock.mjs";
-import { scanSecrets } from "./ready.mjs";
+import { isProtectedSecretPath, scanSecrets } from "./ready.mjs";
 import { parseTaskChange, taskChangePaths } from "./task-change.mjs";
 import { bumpNextVersion } from "./version-bump.mjs";
 
@@ -119,6 +119,26 @@ function assertWorkerDidNotRelease(repo, base, candidate) {
   }
 }
 
+export function approvedWorktreeRoot(repo) {
+  for (let path = repo; ; path = dirname(path)) {
+    if (basename(path).toLowerCase() === "worktree") return path;
+    const parent = dirname(path);
+    if (parent === path) break;
+  }
+  return join(dirname(repo), "worktree");
+}
+
+function blobAt(repo, revision, path) {
+  const listed = gitResult(repo, ["ls-tree", "-r", "-z", revision, "--", `:(literal)${path}`]);
+  if (listed.code !== 0) throw new Error("Could not inspect outgoing commit files; refusing to push.");
+  const entry = listed.stdout.split("\0").find((row) => row.slice(row.indexOf("\t") + 1) === path);
+  if (!entry) return null;
+  const metadata = entry.slice(0, entry.indexOf("\t")).split(" ");
+  if (metadata[1] !== "blob" || !/^[0-9a-f]{40,64}$/iu.test(metadata[2] ?? ""))
+    throw new Error("Could not inspect outgoing commit objects; refusing to push.");
+  return metadata[2];
+}
+
 function assertNoOutgoingSecrets(repo, base, approvedCommit) {
   const listed = gitResult(repo, ["rev-list", "--reverse", `${base}..${approvedCommit}`]);
   if (listed.code !== 0) throw new Error("Could not inspect outgoing commit history; refusing to push.");
@@ -135,10 +155,19 @@ function assertNoOutgoingSecrets(repo, base, approvedCommit) {
           const key = `${revision}:${path}`;
           if (scanned.has(key)) continue;
           scanned.add(key);
-          const exists = gitResult(repo, ["cat-file", "-e", key]);
-          if (exists.code !== 0) continue;
-          const content = gitResult(repo, ["show", key]);
-          if (content.code !== 0) throw new Error("Could not read outgoing commit files; refusing to push.");
+          const blob = blobAt(repo, revision, path);
+          if (!blob) continue;
+          if (isProtectedSecretPath(path)) {
+            findings.push(...scanSecrets([path], () => {
+              throw new Error("Protected credential file must not be read.");
+            }));
+            continue;
+          }
+          const content = gitResult(repo, ["cat-file", "blob", blob]);
+          if (content.code !== 0) {
+            findings.push(`${path}: could not read changed file (Git object unavailable).`);
+            continue;
+          }
           findings.push(...scanSecrets([path], () => content.stdout));
         }
       }
@@ -326,7 +355,9 @@ export async function acceptRelease({
     }
     const { path: changePath, metadata } = candidateChange;
     assertWorkerDidNotRelease(repo, "HEAD", candidate);
-    const integration = mkdtempSync(join(repo, ".codexsun-release-"));
+    const integrationRoot = approvedWorktreeRoot(repo);
+    mkdirSync(integrationRoot, { recursive: true });
+    const integration = mkdtempSync(join(integrationRoot, ".codexsun-release-"));
     let releaseCommit;
     let bump;
     try {

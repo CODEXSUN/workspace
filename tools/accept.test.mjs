@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { acceptRelease } from "./accept.mjs";
+import { acceptRelease, approvedWorktreeRoot } from "./accept.mjs";
 
 const git = (cwd, ...args) =>
   execFileSync(
@@ -105,6 +105,11 @@ function fixture(t, { database = false, workerChangesVersion = false, secretHist
   git(repo, "switch", "-q", "main");
   return { repo, remote, candidate };
 }
+
+test("release scratch root is the approved workspace worktree", () => {
+  const worktree = join(tmpdir(), "coditz-workspace", "worktree");
+  assert.equal(approvedWorktreeRoot(join(worktree, "coditz")), worktree);
+});
 
 test("accept serially fast-forwards a task, writes the next version and asks before a normal push", async (t) => {
   const { repo, remote, candidate } = fixture(t);
