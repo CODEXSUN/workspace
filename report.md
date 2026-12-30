@@ -135,6 +135,34 @@
 
 - Awaiting lead/ara review and merge.
 
+## Shared generator rework — 30 Dec
+
+### Changes
+
+- `cx make migration` now writes grouped migrations under the configured module group, matching the generated registry import.
+- `cx make module --reference-data` creates an empty typed `<module>.reference.ts` and imports/registers it. It adds no unapproved rows and leaves an existing reference file untouched during regeneration.
+- Grouped parent modules now import child contracts through the child group alias and child modules through a relative path that resolves to the grouped child file.
+- `cx check` now checks that a declared reference set is imported and registered.
+
+### Commit
+
+- Generator code commit: `9cc59bb7cc499169016a06c9c8e4a706ec06182b` — Fix grouped cx module generation.
+
+### Checks
+
+- Focused generator and framework ancestry tests: 27/27 passed. This includes grouped migration placement and registry target, generated reference wiring and preservation, grouped parent/child import targets, each ancestor view check, and mixed per-table firm scope.
+- `pnpm --filter @codexsun/cx typecheck` passed; `pnpm cx check core` passed with 5 modules, 0 problems, 0 warnings.
+- Root, UI, and Core refs each merge cleanly with their respective `main` refs using `git merge-tree --write-tree`. Generator root ref: `9cc59bb7cc499169016a06c9c8e4a706ec06182b`; UI ref: `b40ab1c903778e1b70e3c84a920af018c6f88ad4`; Core ref: `2cb312c6a8d3d0a4766866ae444393950244ab5c`.
+- Existing Core demo on port 5091 returned HTTP 200.
+
+### Assumptions
+
+- A newly declared reference set starts empty until approved rows are added; previously authored reference data remains owned by its file and is not regenerated.
+
+### Open
+
+- Ready for ara’s shared-first release integration review.
+
 ## Lookup text rework — 30 Dec
 
 ### Changes
