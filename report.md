@@ -134,3 +134,33 @@
 ### Open
 
 - Awaiting lead/ara review and merge.
+
+## Lookup text rework — 30 Dec
+
+### Changes
+
+- Shared lookup fields can select their current value when focused. Typing replaces the existing label; leaving without choosing restores the previous selection.
+- Enabled this behavior on the Country, State, District, and City parent pickers used by the four New forms.
+- Added focused shared-lookup tests for mouse click and keyboard focus.
+
+### Commit
+
+- Task worktree commit: `63d0376` — Record final T653 picker verification.
+- Shared UI nested repository: Replace selected lookup values on focus.
+- Core nested repository: Enable replaceable parent lookup text.
+
+### Checks
+
+- Real browser, click and keyboard focus, across all four pickers: Country `united s` → United States; State `tamil` → Tamil Nadu; District `nil` → The Nilgiris; City `avin` → Avinashi. Each typed value replaced the old label; blur without choosing restored India or `-`. No page errors.
+- Focused shared lookup tests passed: 2/2.
+- Shared UI typecheck/build and Core typecheck/build passed. Core running at `http://127.0.0.1:5091`.
+- Screenshots: [desktop replacement and match](../_keep/core-v3-lookup-replace-1440.png) and [phone replacement and match](../_keep/core-v3-lookup-replace-375.png).
+- IMerge: no merge performed; T653 commits remain on the task branch for lead/ara review.
+
+### Assumptions
+
+- If the user leaves the parent lookup without selecting a matching row, the choice that was present on focus should remain saved.
+
+### Open
+
+- Awaiting lead/ara review and merge.
