@@ -107,8 +107,11 @@ function fixture(t, { database = false, workerChangesVersion = false, secretHist
 }
 
 test("release scratch root is the approved workspace worktree", () => {
-  const worktree = join(tmpdir(), "coditz-workspace", "worktree");
-  assert.equal(approvedWorktreeRoot(join(worktree, "coditz")), worktree);
+  const workspace = join(tmpdir(), "workspace");
+  const worktree = join(workspace, "worktree");
+  assert.equal(approvedWorktreeRoot(workspace), worktree);
+  assert.equal(approvedWorktreeRoot(join(workspace, "coditz")), worktree);
+  assert.equal(approvedWorktreeRoot(join(worktree, "coditz-t580")), worktree);
 });
 
 test("accept serially fast-forwards a task, writes the next version and asks before a normal push", async (t) => {

@@ -283,6 +283,11 @@ test("ready fails closed without repository evidence, but accepts explicit no-co
     messages: [{ kind: "report", assignment_round: 2, body: `Changes\nReview\n\nCommit: no code\n${"a".repeat(40)}\n` }],
   };
   await assert.rejects(pendingTaskChecks(repo, "HEAD", clientFor(mixed)), /commit is unavailable locally/u);
+  const noCodeWithHash = {
+    ...mixed,
+    messages: [{ kind: "report", assignment_round: 2, body: `Commit: none (reason ${"a".repeat(40)})\n` }],
+  };
+  await assert.rejects(pendingTaskChecks(repo, "HEAD", clientFor(noCodeWithHash)), /commit is unavailable locally/u);
   const ambiguous = {
     ...mixed,
     messages: [{ kind: "report", assignment_round: 2, body: `Commit: ${"a".repeat(40)} with unexplained text\n` }],

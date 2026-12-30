@@ -158,12 +158,14 @@ function reportCommitContent(body) {
 
 function reportHasExplicitNoCode(body) {
   const content = reportCommitContent(body);
-  return content !== null && /^(?:[-*]\s*)?(?:none|no code|review-only)(?:\s*\([^()\r\n]*\))?[.!]?$/iu.test(content);
+  const noCode = content === null ? null : /^(?:[-*]\s*)?(?:none|no code|review-only)(?:\s*\(([^()\r\n]*)\))?[.!]?$/iu.exec(content);
+  return noCode !== null && !/\b[\da-f]{7,64}\b/iu.test(noCode[1] ?? "");
 }
 
 function reportCommitHashes(body) {
   const content = reportCommitContent(body);
   if (content === null) return [];
+  if (/^(?:[-*]\s*)?(?:none|no code|review-only)\b/iu.test(content)) return [];
   const hashes = [...new Set(content.match(/\b[\da-f]{7,64}\b/giu) ?? [])].map((hash) => hash.toLowerCase());
   if (!hashes.length) return [];
   const rest = content.replace(/\b[\da-f]{7,64}\b/giu, "")

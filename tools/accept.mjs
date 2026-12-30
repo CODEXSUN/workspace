@@ -125,6 +125,11 @@ export function approvedWorktreeRoot(repo) {
     const parent = dirname(path);
     if (parent === path) break;
   }
+  for (let path = repo; ; path = dirname(path)) {
+    if (basename(path).toLowerCase() === "workspace") return join(path, "worktree");
+    const parent = dirname(path);
+    if (parent === path) break;
+  }
   return join(dirname(repo), "worktree");
 }
 
