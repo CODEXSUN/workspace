@@ -17,7 +17,7 @@ const put = (cwd, path, text) => {
   writeFileSync(join(cwd, path), text);
 };
 
-function fixture(t, { database = false, workerChangesVersion = false } = {}) {
+function fixture(t, { database = false, workerChangesVersion = false, secretHistory = false } = {}) {
   const parent = mkdtempSync(join(tmpdir(), "accept-release-"));
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const remote = join(parent, "remote.git"),
@@ -89,6 +89,15 @@ function fixture(t, { database = false, workerChangesVersion = false } = {}) {
   put(repo, "assist/changes/T580.md", change);
   git(repo, "add", ".");
   git(repo, "commit", "-qm", "T580 implementation");
+  if (secretHistory) {
+    const synthetic = ["gh", "p_", "x".repeat(24)].join("");
+    put(repo, "src/temporary-token.ts", `export const token = \"${synthetic}\";\n`);
+    git(repo, "add", ".");
+    git(repo, "commit", "-qm", "temporary synthetic secret");
+    rmSync(join(repo, "src/temporary-token.ts"));
+    git(repo, "add", "-u");
+    git(repo, "commit", "-qm", "remove temporary synthetic secret");
+  }
   const candidate = execFileSync("git", ["rev-parse", "HEAD"], {
     cwd: repo,
     encoding: "utf8",
@@ -205,6 +214,51 @@ test("accept works in a local-only repository without inventing a remote", async
     execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(),
     result.commit,
   );
+});
+
+test("accept refreshes its main stability baseline after fast-forwarding remote main", async (t) => {
+  const { repo, candidate } = fixture(t);
+  git(repo, "switch", "main");
+  put(repo, "remote-update.txt", "remote moved\n");
+  git(repo, "add", ".");
+  git(repo, "commit", "-qm", "advance remote main");
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "fetch", "-q", "origin", "main");
+  git(repo, "switch", "worktree/T580");
+  git(repo, "merge", "--no-edit", "origin/main");
+  const descendant = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+  assert.match(descendant, /^[0-9a-f]{40}$/iu);
+  git(repo, "switch", "main");
+  const result = await acceptRelease({
+    repoPath: repo,
+    commit: descendant,
+    approver: "sutra",
+    confirmPush: async () => false,
+  });
+  assert.equal(result.accepted, true);
+  assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim(), result.commit);
+  assert.equal(readFileSync(join(repo, "remote-update.txt"), "utf8").replaceAll("\r\n", "\n"), "remote moved\n");
+});
+
+test("new-release push scans removed secrets in outgoing commit history", async (t) => {
+  const { repo, remote, candidate } = fixture(t, { secretHistory: true });
+  const remoteBefore = git(remote, "rev-parse", "refs/heads/main");
+  const failure = await acceptRelease({ repoPath: repo, commit: candidate, approver: "sutra", confirmPush: async () => true })
+    .then(() => null, (error) => error);
+  assert.match(failure?.message ?? "", /outgoing commit history failed the secret scan.*possible GitHub token/iu);
+  assert.doesNotMatch(failure?.message ?? "", /ghp_[A-Za-z0-9]{20,}/u);
+  assert.equal(git(remote, "rev-parse", "refs/heads/main"), remoteBefore);
+});
+
+test("retry push scans removed secrets in outgoing accepted history", async (t) => {
+  const { repo, remote, candidate } = fixture(t, { secretHistory: true });
+  const remoteBefore = git(remote, "rev-parse", "refs/heads/main");
+  await acceptRelease({ repoPath: repo, commit: candidate, approver: "sutra", confirmPush: async () => false });
+  const failure = await acceptRelease({ repoPath: repo, commit: candidate, approver: "ara", confirmPush: async () => true })
+    .then(() => null, (error) => error);
+  assert.match(failure?.message ?? "", /outgoing commit history failed the secret scan.*possible GitHub token/iu);
+  assert.doesNotMatch(failure?.message ?? "", /ghp_[A-Za-z0-9]{20,}/u);
+  assert.equal(git(remote, "rev-parse", "refs/heads/main"), remoteBefore);
 });
 
 test("release preparation failure leaves main and the task fragment untouched", async (t) => {

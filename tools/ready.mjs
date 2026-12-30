@@ -144,30 +144,31 @@ export function worktreeChecks(repo, currentRef) {
   return checked;
 }
 
-function reportCommitHashes(body) {
-  const heading = /^[ \t]*(?:#{1,6}[ \t]+)?Commit\b[^\r\n]*\r?$/gim;
+function reportCommitContent(body) {
+  const heading = /^[ \t]*(?:#{1,6}[ \t]+)?Commit\b[ \t]*:?[ \t]*([^\r\n]*)\r?$/im;
   const match = heading.exec(body);
-  if (!match) return [];
+  if (!match) return null;
   const start = match.index + match[0].length;
   const next = /^[ \t]*(?:#{1,6}[ \t]+)?(?:Changes|Checks|Assumptions|Open)\b[^\r\n]*$/gim;
   next.lastIndex = start;
   const end = next.exec(body)?.index ?? body.length;
-  const section = body.slice(start, end);
-  if (/\b(?:none|no code|review-only)\b/i.test(section)) return [];
-  return [...new Set(section.match(/\b[\da-f]{7,64}\b/giu) ?? [])].map((hash) =>
-    hash.toLowerCase(),
-  );
+  return [match[1] ?? "", body.slice(start, end)].join("\n").trim();
 }
 
 function reportHasExplicitNoCode(body) {
-  const heading = /^[ \t]*(?:#{1,6}[ \t]+)?Commit\b[^\r\n]*\r?$/gim;
-  const match = heading.exec(body);
-  if (!match) return false;
-  const start = match.index + match[0].length;
-  const next = /^[ \t]*(?:#{1,6}[ \t]+)?(?:Changes|Checks|Assumptions|Open)\b[^\r\n]*$/gim;
-  next.lastIndex = start;
-  const section = body.slice(start, next.exec(body)?.index ?? body.length);
-  return /^\s*(?:[-*]\s*)?(?:none|no code|review-only)[.!]?\s*$/im.test(section);
+  const content = reportCommitContent(body);
+  return content !== null && /^(?:[-*]\s*)?(?:none|no code|review-only)[.!]?$/iu.test(content);
+}
+
+function reportCommitHashes(body) {
+  const content = reportCommitContent(body);
+  if (content === null) return [];
+  const hashes = [...new Set(content.match(/\b[\da-f]{7,64}\b/giu) ?? [])].map((hash) => hash.toLowerCase());
+  if (!hashes.length) return [];
+  const rest = content.replace(/\b[\da-f]{7,64}\b/giu, "")
+    .replace(/\bon\s+[\w./\\-]+/giu, "")
+    .replace(/[\s`*_>#:-]/gu, "");
+  return rest ? [] : hashes;
 }
 
 export function repositoryName(repo) {

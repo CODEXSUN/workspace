@@ -2,12 +2,12 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { pathToFileURL } from "node:url";
 import { checkVersions } from "./check-versions.mjs";
 import { acquireReleaseLock } from "./release-lock.mjs";
+import { scanSecrets } from "./ready.mjs";
 import { parseTaskChange, taskChangePaths } from "./task-change.mjs";
 import { bumpNextVersion } from "./version-bump.mjs";
 
@@ -119,12 +119,42 @@ function assertWorkerDidNotRelease(repo, base, candidate) {
   }
 }
 
-function pushCommand(repo, remote, mainName, approvedCommit) {
+function assertNoOutgoingSecrets(repo, base, approvedCommit) {
+  const listed = gitResult(repo, ["rev-list", "--reverse", `${base}..${approvedCommit}`]);
+  if (listed.code !== 0) throw new Error("Could not inspect outgoing commit history; refusing to push.");
+  const findings = [];
+  const scanned = new Set();
+  for (const commit of listed.stdout.split(/\r?\n/u).filter(Boolean)) {
+    const parents = gitResult(repo, ["show", "-s", "--format=%P", commit]);
+    if (parents.code !== 0) throw new Error("Could not inspect outgoing commit history; refusing to push.");
+    for (const parent of parents.stdout.trim().split(/\s+/u).filter(Boolean)) {
+      const changed = gitResult(repo, ["diff-tree", "--no-commit-id", "--name-only", "-r", "-z", parent, commit]);
+      if (changed.code !== 0) throw new Error("Could not inspect outgoing commit files; refusing to push.");
+      for (const path of changed.stdout.split("\0").filter(Boolean)) {
+        for (const revision of [parent, commit]) {
+          const key = `${revision}:${path}`;
+          if (scanned.has(key)) continue;
+          scanned.add(key);
+          const exists = gitResult(repo, ["cat-file", "-e", key]);
+          if (exists.code !== 0) continue;
+          const content = gitResult(repo, ["show", key]);
+          if (content.code !== 0) throw new Error("Could not read outgoing commit files; refusing to push.");
+          findings.push(...scanSecrets([path], () => content.stdout));
+        }
+      }
+    }
+  }
+  if (findings.length)
+    throw new Error(`Outgoing commit history failed the secret scan: ${[...new Set(findings)].slice(0, 5).join("; ")}`);
+}
+
+function pushCommand(repo, remote, mainName, approvedCommit, remoteMain) {
   const current = git(repo, ["rev-parse", "HEAD"]);
   if (current !== approvedCommit)
     throw new Error(
       `HEAD changed after push confirmation (${approvedCommit} -> ${current}); confirm the new release SHA before pushing.`,
     );
+  assertNoOutgoingSecrets(repo, remoteMain, approvedCommit);
   const result = gitResult(repo, ["push", remote, `${approvedCommit}:refs/heads/${mainName}`]);
   if (result.code !== 0)
     throw new Error(
@@ -203,19 +233,19 @@ export async function acceptRelease({
         `Could not fetch ${tracking.remote}/${tracking.merge}: ${(fetch.stderr || fetch.stdout).trim()}`,
       );
     const remoteMain = hasRemote ? git(repo, ["rev-parse", tracking.remoteRef]) : null;
-    const localMain = git(repo, ["rev-parse", "HEAD"]);
-    if (hasRemote && localMain !== remoteMain) {
+    const mainBeforeSync = git(repo, ["rev-parse", "HEAD"]);
+    if (hasRemote && mainBeforeSync !== remoteMain) {
       const remoteIsAncestor = gitResult(repo, [
         "merge-base",
         "--is-ancestor",
         remoteMain,
-        localMain,
+        mainBeforeSync,
       ]);
       if (remoteIsAncestor.code !== 0) {
         const localIsAncestor = gitResult(repo, [
           "merge-base",
           "--is-ancestor",
-          localMain,
+          mainBeforeSync,
           remoteMain,
         ]);
         if (localIsAncestor.code !== 0)
@@ -223,6 +253,9 @@ export async function acceptRelease({
         gitCheck(repo, ["merge", "--ff-only", tracking.remoteRef], "Could not fast-forward main");
       }
     }
+    // Capture the synchronized tip after a possible fast-forward. This is the
+    // value whose stability is checked immediately before applying the release.
+    const localMain = git(repo, ["rev-parse", "HEAD"]);
 
     const candidate = git(repo, ["rev-parse", `${commit}^{commit}`]);
     const candidateChange = taskChangesAt(repo, candidate);
@@ -252,6 +285,7 @@ export async function acceptRelease({
         tracking.remote,
         tracking.merge.replace(/^refs\/heads\//u, ""),
         prior,
+        remoteMain,
       );
       return {
         accepted: true,
@@ -292,7 +326,7 @@ export async function acceptRelease({
     }
     const { path: changePath, metadata } = candidateChange;
     assertWorkerDidNotRelease(repo, "HEAD", candidate);
-    const integration = mkdtempSync(join(tmpdir(), "codexsun-release-"));
+    const integration = mkdtempSync(join(repo, ".codexsun-release-"));
     let releaseCommit;
     let bump;
     try {
@@ -374,6 +408,7 @@ export async function acceptRelease({
       tracking.remote,
       tracking.merge.replace(/^refs\/heads\//u, ""),
       releaseCommit,
+      remoteMain,
     );
     return {
       accepted: true,

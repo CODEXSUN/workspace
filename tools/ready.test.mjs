@@ -194,7 +194,7 @@ test("ready checks current review reports from Coditz and ignores closed, cancel
         imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
         messages: [
           { kind: "report", assignment_round: 2, body: `Commit\n- ${"f".repeat(40)}\n` },
-          { kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit\n- ${commit}\n` },
+          { kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit: ${commit} on worktree/T2\n` },
         ],
       };
     },
@@ -202,6 +202,16 @@ test("ready checks current review reports from Coditz and ignores closed, cancel
   const results = await pendingTaskChecks(repo, "HEAD", client);
   assert.deepEqual(requested, ["T2"]);
   assert.deepEqual(results, [{ task: "T2", branch: ".", conflicts: [] }]);
+  const multiline = {
+    status: "review",
+    assignment_round: 3,
+    imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
+    messages: [{ kind: "report", assignment_round: 3, body: `Changes\nDone\n\nCommit\n- ${commit}\n` }],
+  };
+  assert.deepEqual(await pendingTaskChecks(repo, "HEAD", {
+    listThreads: async () => [{ number: "T2", status: "review" }],
+    getThread: async () => multiline,
+  }), [{ task: "T2", branch: ".", conflicts: [] }]);
 });
 
 test("ready fails closed when a waiting report or current-round evidence is unavailable", async (t) => {
@@ -262,9 +272,20 @@ test("ready fails closed without repository evidence, but accepts explicit no-co
 
   const noCode = {
     ...missingParts,
-    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nReview only\n\nCommit\n- no code\n" }],
+    messages: [{ kind: "report", assignment_round: 2, body: "Changes\nReview only\n\nCommit: no code\n" }],
   };
   assert.deepEqual(await pendingTaskChecks(repo, "HEAD", clientFor(noCode)), []);
+  const mixed = {
+    ...missingParts,
+    imerge: { parts: [{ repo: repositoryName(repo), state: "not_checked_yet", files: [] }] },
+    messages: [{ kind: "report", assignment_round: 2, body: `Changes\nReview\n\nCommit: no code\n${"a".repeat(40)}\n` }],
+  };
+  await assert.rejects(pendingTaskChecks(repo, "HEAD", clientFor(mixed)), /commit is unavailable locally/u);
+  const ambiguous = {
+    ...mixed,
+    messages: [{ kind: "report", assignment_round: 2, body: `Commit: ${"a".repeat(40)} with unexplained text\n` }],
+  };
+  await assert.rejects(pendingTaskChecks(repo, "HEAD", clientFor(ambiguous)), /commit is unavailable locally/u);
 
   const otherRepo = {
     ...missingParts,
