@@ -89,7 +89,10 @@ export function qcCoverageResult(id: CheckId, completed: number, expected: numbe
 }
 
 export function qc11Result(visitedPages: number, expectedPages: number, errors: string[]): CheckResult {
-  if (visitedPages < expectedPages) return { id: "QC11", status: "Fail", proof: `only ${visitedPages}/${expectedPages} configured page(s) were visited; browser health coverage is incomplete.` };
+  if (visitedPages < expectedPages) {
+    const details = errors.length ? `; diagnostics: ${errors.join("; ")}` : "";
+    return { id: "QC11", status: "Fail", proof: `only ${visitedPages}/${expectedPages} configured page(s) were visited; browser health coverage is incomplete${details}.` };
+  }
   if (errors.length) return { id: "QC11", status: "Fail", proof: `${errors.length} browser error(s); see JSON evidence` };
   return { id: "QC11", status: "Pass", proof: `no console errors, page errors, failed requests, or broken images across ${visitedPages} visited page(s)` };
 }
@@ -99,6 +102,10 @@ export function qc05RoundTripResult(label: string, selected: boolean, reopened: 
   if (!reopened) return { id: "QC05", status: "Fail", proof: `${label} was selected, but no saved-value edit/reopen round-trip was completed.` };
   if (!retained) return { id: "QC05", status: "Fail", proof: `${label} selected value was not retained after reopening the saved record.` };
   return { id: "QC05", status: "Pass", proof: `${label} selected value survived save and edit/reopen.` };
+}
+
+export function qcExitCode(checks: CheckResult[]) {
+  return checks.some((check) => check.status === "Fail") ? 1 : 0;
 }
 
 export function redactQcText(value: string, secrets: Iterable<string>) {
@@ -319,12 +326,26 @@ function envLogin(env: Map<string, string>, role: "user" | "admin") {
   return { email, password };
 }
 
+export async function waitForQcEntryState(page: Page, timeout = 12_000): Promise<"login" | "overview"> {
+  await page.waitForFunction(() => {
+    const visible = (selector: string) => {
+      const element = document.querySelector(selector);
+      return Boolean(element?.getClientRects().length);
+    };
+    return visible('[data-cx="login-page"]') || visible('[data-cx="overview-top"]');
+  }, { timeout });
+  return await page.locator('[data-cx="login-page"]').isVisible().catch(() => false) ? "login" : "overview";
+}
+
 async function signIn(page: Page, base: URL, role: "user" | "admin", env: Map<string, string>, home: string) {
   await page.goto(new URL(home, base).toString(), { waitUntil: "domcontentloaded", timeout: 12_000 });
-  if (await page.locator('[data-cx="login-page"]').count()) {
+  if (await waitForQcEntryState(page) === "login") {
     const login = envLogin(env, role);
     await page.getByLabel("Email").fill(login.email);
     await page.getByLabel("Password").fill(login.password);
+    const invalidInputs = await page.locator("input:invalid").count();
+    const emailValid = await page.getByLabel("Email").evaluate((element) => (element as HTMLInputElement).validity.valid);
+    if (invalidInputs || !emailValid) throw new Error(`sign-in form validation blocked submission (${invalidInputs} invalid input(s), email valid=${emailValid}); credentials were not sent.`);
     await page.getByRole("button", { name: "Sign in" }).click();
   }
   await page.locator('[data-cx="overview-top"]').waitFor({ timeout: 12_000 });
@@ -391,6 +412,7 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
   const results: CheckResult[] = [];
   const screenshots: string[] = [];
   const errors: string[] = [];
+  const diagnostics: string[] = [];
   const blockedRequests: string[] = [];
   const refreshFailures: string[] = [];
   const metadataFailures: string[] = [];
@@ -434,11 +456,13 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
       const context = await browser!.newContext({ viewport: { width: 1440, height: 960 }, serviceWorkers: "block" });
       await installQcOriginGuard(context, base.origin, blockedRequests);
       const page = await context.newPage();
+      const authResponses: string[] = [];
       page.on("pageerror", () => errors.push(`page error on ${new URL(page.url()).pathname}`));
       page.on("console", (message) => { if (message.type() === "error") errors.push(`console error on ${new URL(page.url()).pathname}`); });
       page.on("requestfailed", (request) => errors.push(`request failed: ${request.method()} ${new URL(request.url()).pathname}`));
       page.on("response", (response) => {
         const path = new URL(response.url()).pathname;
+        if (path === "/login" || path.startsWith("/api/")) authResponses.push(`${response.request().method()} ${response.status()} ${path}`);
         if (response.status() >= 400 && !(response.status() === 401 && path === "/api/auth/me"))
           errors.push(`HTTP ${response.status()} ${path}`);
       });
@@ -527,6 +551,18 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
       } catch (error) {
         const message = error instanceof Error ? error.message : "browser check failed";
         addressErrors.push(`${role}: ${message}`);
+        const observed = await page.evaluate(() => ({
+          path: location.pathname,
+          loginVisible: Boolean(document.querySelector('[data-cx="login-page"]')?.getClientRects().length),
+          mainLayoutVisible: Boolean(document.querySelector('[data-cx="main-layout"]')?.getClientRects().length),
+          overviewVisible: Boolean(document.querySelector('[data-cx="overview-top"]')?.getClientRects().length),
+          invalidInputs: document.querySelectorAll('input:invalid').length,
+          emailInputValid: (document.querySelector('input[type="email"]') as HTMLInputElement | null)?.validity.valid ?? null,
+          alerts: [...document.querySelectorAll('[role="alert"], [aria-live="assertive"]')]
+            .map((element) => element.textContent?.trim()).filter(Boolean).slice(0, 3),
+        })).catch(() => null);
+        const auth = authResponses.length ? authResponses.join(", ") : "no auth POST response observed";
+        diagnostics.push(`${role}: ${message}; ${auth}${observed ? `; observed path=${observed.path}, login=${observed.loginVisible}, main-layout=${observed.mainLayoutVisible}, overview=${observed.overviewVisible}, invalid-inputs=${observed.invalidInputs}, email-valid=${observed.emailInputValid}${observed.alerts.length ? `, alerts=${observed.alerts.join(" | ")}` : ""}` : "; page state unavailable"}`);
       } finally { await context.close(); }
     }
     }
@@ -690,6 +726,7 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
 
       } catch (error) {
         const message = error instanceof Error ? error.message : "form check failed";
+        diagnostics.push(`form: ${message}`);
         for (const id of ["QC03", "QC04", "QC05", "QC06"] as const)
           if (runnableChecks.includes(id) && [...results].reverse().find((item) => item.id === id)?.status === "By eye") result(id, "Fail", message);
       } finally { await context.close(); }
@@ -697,7 +734,7 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
   } finally { await browser?.close(); }
 
   if (runnableChecks.includes("QC11")) {
-    const check = qc11Result(visitedPages, Math.max(1, config.pages.length), [...errors, ...blockedRequests]);
+    const check = qc11Result(visitedPages, Math.max(1, config.pages.length), [...errors, ...blockedRequests, ...diagnostics]);
     result(check.id, check.status, check.proof);
   }
   for (const id of runnableChecks) {
@@ -706,7 +743,18 @@ async function runQcAtTarget(root: string, app: string, rawUrl: string, only: Ch
   }
   const latest = new Map<CheckId, CheckResult>();
   for (const item of results) latest.set(item.id, item);
-  const report = { app, version: config.version, target: base.origin, databaseTestSuffix: true, runtimeAttestation, checks: [...latest.values()], screenshots, errors: errors.map((error) => redactQcText(error, envSecrets)), blockedRequests };
+  const report = {
+    app,
+    version: config.version,
+    target: base.origin,
+    databaseTestSuffix: true,
+    runtimeAttestation,
+    checks: [...latest.values()],
+    screenshots,
+    errors: errors.map((error) => redactQcText(error, envSecrets)),
+    diagnostics: diagnostics.map((error) => redactQcText(error, envSecrets)),
+    blockedRequests,
+  };
   writeFileSync(join(outputDir, "result.json"), `${JSON.stringify(report, null, 2)}\n`);
   for (const item of report.checks) console.log(`${item.id} ${item.status}: ${item.proof}`);
   console.log(`QC evidence: ${outputDir}`);

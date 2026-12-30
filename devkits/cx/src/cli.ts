@@ -12,7 +12,7 @@ import { makeModule } from "./make-module.ts";
 import { makePage } from "./make-page.ts";
 import { measureApp } from "./measure.ts";
 import { publishStubs } from "./stubs.ts";
-import { runQc } from "./qc.ts";
+import { qcExitCode, runQc } from "./qc.ts";
 
 function parseOptions(args: string[]) {
   const options: {
@@ -128,7 +128,9 @@ async function run() {
     const only = onlyAt >= 0 ? args[onlyAt + 1] : undefined;
     if (onlyAt >= 0 && (!only || !["QC01", "QC02", "QC03", "QC04", "QC05", "QC06", "QC09", "QC10", "QC11"].includes(only)))
       fail("--only must name one QC check, such as QC03.");
-    return runQc(root, slug(positional[1]), url, only as Parameters<typeof runQc>[3]);
+    const report = await runQc(root, slug(positional[1]), url, only as Parameters<typeof runQc>[3]);
+    process.exitCode = qcExitCode(report.checks);
+    return;
   }
   if (positional[0] === "measure" && positional[1]) {
     const args = positional.slice(2);

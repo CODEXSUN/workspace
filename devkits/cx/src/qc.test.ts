@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { chromium } from "playwright";
-import { checkFormKeyboard, installQcOriginGuard, isOffOriginRedirect, parseQcEnv, qc02FramesPass, qc05RoundTripResult, qc11Result, qcCoverageResult, readLivePorts, redactQcText, requireTestDatabase, selectQcChecks, validateQcTarget } from "./qc.ts";
+import { checkFormKeyboard, installQcOriginGuard, isOffOriginRedirect, parseQcEnv, qc02FramesPass, qc05RoundTripResult, qc11Result, qcCoverageResult, qcExitCode, readLivePorts, redactQcText, requireTestDatabase, selectQcChecks, validateQcTarget, waitForQcEntryState } from "./qc.ts";
 
 test("QC target accepts only explicit loopback test origins outside live ports", () => {
   assert.equal(validateQcTarget("http://127.0.0.1:5191", new Set([5091])).port, "5191");
@@ -68,6 +68,24 @@ test("QC11 fails when required configured pages were not visited", () => {
     proof: "only 0/1 configured page(s) were visited; browser health coverage is incomplete.",
   });
   assert.equal(qc11Result(1, 2, []).status, "Fail");
+  assert.match(qc11Result(0, 1, ["user: sign-in did not reach overview"]).proof, /sign-in did not reach overview/u);
+});
+
+test("QC selected Fail results produce a nonzero CLI exit code", () => {
+  assert.equal(qcExitCode([{ id: "QC11", status: "Fail", proof: "not reached" }]), 1);
+  assert.equal(qcExitCode([{ id: "QC11", status: "Not needed", proof: "not configured" }]), 0);
+});
+
+test("QC waits for the login marker after app hydration", async () => {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const page = await browser.newPage();
+    await page.setContent("<main></main>");
+    const state = waitForQcEntryState(page, 1_000);
+    await page.waitForTimeout(25);
+    await page.locator("main").evaluate((element) => element.insertAdjacentHTML("beforeend", '<div data-cx="login-page">Sign in</div>'));
+    assert.equal(await state, "login");
+  } finally { await browser.close(); }
 });
 
 test("QC checks fail when auth or navigation prevented required coverage", () => {
