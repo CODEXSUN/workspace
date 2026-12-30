@@ -152,6 +152,7 @@
 
 - Focused generator and framework ancestry tests: 27/27 passed. This includes grouped migration placement and registry target, generated reference wiring and preservation, grouped parent/child import targets, each ancestor view check, and mixed per-table firm scope.
 - `pnpm --filter @codexsun/cx typecheck` passed; `pnpm cx check core` passed with 5 modules, 0 problems, 0 warnings.
+- Targeted Biome check reports existing diagnostics in the checked files (`useTemplate`, `noNonNullAssertion`, and `noUnusedVariables`); no formatter fixes were applied. `devkits/cx` has test and typecheck scripts but no build script.
 - Root, UI, and Core refs each merge cleanly with their respective `main` refs using `git merge-tree --write-tree`. Generator root ref: `9cc59bb7cc499169016a06c9c8e4a706ec06182b`; UI ref: `b40ab1c903778e1b70e3c84a920af018c6f88ad4`; Core ref: `2cb312c6a8d3d0a4766866ae444393950244ab5c`.
 - Existing Core demo on port 5091 returned HTTP 200.
 
