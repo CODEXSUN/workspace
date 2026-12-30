@@ -6,10 +6,20 @@ import type { Problem } from "./problem.ts";
 export class ApiError extends Error {
   readonly status: number;
   readonly fields: Record<string, string>;
-  constructor(message: string, status: number, fields: Record<string, string> = {}) {
+  readonly code?: string;
+  readonly usages?: Array<{ label: string; count: number }>;
+  constructor(
+    message: string,
+    status: number,
+    fields: Record<string, string> = {},
+    code?: string,
+    usages?: Array<{ label: string; count: number }>,
+  ) {
     super(message);
     this.status = status;
     this.fields = fields;
+    this.code = code;
+    this.usages = usages;
   }
 }
 
@@ -30,10 +40,16 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     const fields = Object.fromEntries(
       (body?.issues ?? []).map((issue) => [String(issue.path[0]), issue.message]),
     );
+    const code = typeof body?.code === "string" ? body.code : undefined;
+    const usages = Array.isArray(body?.usages)
+      ? (body.usages as Array<{ label: string; count: number }>)
+      : undefined;
     throw new ApiError(
       body?.title ?? "Something went wrong. Please try again.",
       response.status,
       fields,
+      code,
+      usages,
     );
   }
   return body as T;
@@ -62,6 +78,7 @@ export function resourceClient<T, Input>(path: string) {
     update: (uuid: string, values: Partial<Input>) =>
       request<T>(`${path}/${uuid}`, { method: "PATCH", body: JSON.stringify(values) }),
     remove: (uuid: string) => request<void>(`${path}/${uuid}`, { method: "DELETE" }),
+    suspend: (uuid: string) => request<T>(`${path}/${uuid}/suspend`, { method: "POST" }),
     history: (uuid: string) => request<ActivityEntry[]>(`${path}/${uuid}/history`),
     restore: (uuid: string, version?: string) =>
       request<T>(`${path}/${uuid}/restore`, {

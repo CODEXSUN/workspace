@@ -13,6 +13,8 @@ export type CrudRoutesOptions = {
   schema: z.ZodObject;
   /** Register CSV export only for modules that explicitly enable it. */
   exportEnabled?: boolean;
+  /** Register the explicit suspend action only for modules with a delete policy. */
+  suspendEnabled?: boolean;
   /** Permission check for one action of this module (from the platform). */
   can: (action: Action) => (request: FastifyRequest) => Promise<void>;
 };
@@ -41,7 +43,15 @@ export const actorOf = (request: FastifyRequest): Actor => {
  */
 export function registerCrudRoutes(
   app: FastifyInstance,
-  { path, tag, service, schema, can, exportEnabled = false }: CrudRoutesOptions,
+  {
+    path,
+    tag,
+    service,
+    schema,
+    can,
+    exportEnabled = false,
+    suspendEnabled = false,
+  }: CrudRoutesOptions,
 ): void {
   // Body schema is for the API docs only; validation is done once, by the shared zod schema in the service.
   const { $schema: _dialect, ...body } = z.toJSONSchema(schema, {
@@ -134,6 +144,13 @@ export function registerCrudRoutes(
       return reply.status(204).send();
     },
   );
+
+  if (suspendEnabled)
+    app.post(
+      `${path}/:uuid/suspend`,
+      { preHandler: can("delete"), ...doc(`Suspend one of ${tag}`) },
+      async (request) => service.suspend(uuidOf(request), actorOf(request)),
+    );
 
   app.get(
     `${path}/:uuid/history`,

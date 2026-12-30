@@ -9,6 +9,9 @@ test("{{ENTITY_SLUG}} contract accepts a valid record", () => {
 
 {{EMPTY_TEST}}
 
+// Reference-chain tests follow assist/patterns/Pattern-1.md: delete from users toward sources.
+// Keep the chain test next to the module tests generated for each module that declares a reference.
+
 test("{{ENTITY_SLUG}} module has the six permissions", () => {
   assert.deepEqual({{CAMEL}}Module.permissions, {{TEST_PERMISSIONS}});
 });

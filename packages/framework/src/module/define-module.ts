@@ -19,6 +19,8 @@ import { Repository } from "./repository.ts";
 import { Service, type ServiceDeps } from "./service.ts";
 
 export type Desk = "user" | "admin" | "sa";
+export type DeletePolicy = "when-unused" | "suspend-only";
+export type IncomingReference = { field: string; table: string; label: string };
 
 export type ReferenceDataSet = {
   name: string;
@@ -55,8 +57,7 @@ export function referenceLookupPreHandlers(
     ...(reference.trail ?? []).map(({ target, table }) => ({ target, table })),
   ].map(({ target, table }) =>
     ctx.can(permission(target, "view"), {
-      firmScoped:
-        ctx.firmScopedTables.has(table) || ctx.firmScopedTables.has(physicalTable(table)),
+      firmScoped: ctx.firmScopedTables.has(table) || ctx.firmScopedTables.has(physicalTable(table)),
     }),
   );
 }
@@ -203,6 +204,8 @@ export type ModuleOptions<T extends BaseRecord> = {
   firmScoped?: boolean;
   /** Protect internal row id 1 from all standard service mutations. */
   reservedDefault?: boolean;
+  /** Explicit delete behavior. Omitted modules keep their current soft-delete behavior. */
+  delete?: DeletePolicy;
   /** Register the standard CSV export route and permission for this module. */
   exportEnabled?: boolean;
   /** Optional fields unique within a firm; soft-deleted rows release their value. */
@@ -245,6 +248,7 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
   firmScoped: boolean;
   exportEnabled: boolean;
   uniqueWithinFirm: string[];
+  deletePolicy?: DeletePolicy;
   lines: ModuleLine[];
   lineOf?: string;
   /** Adds the 7 routes (each behind its permission) and the permissions to the catalogue. */
@@ -256,7 +260,8 @@ export type ModuleDefinition<T extends BaseRecord> = Required<
     lines?: ModuleLine[],
     firmScopedTables?: ReadonlySet<string>,
   ): Service<T>;
-  incomingReferences: Array<{ field: string; table: string; label: string }>;
+  incomingReferences: IncomingReference[];
+  incomingReferencesProven: boolean;
   references: ModuleReference[];
   /** Saves sample rows through the service (same rules, e.g. hashing). Rows that clash are skipped. */
   seed(db: MigrationDb, rows: Array<Record<string, unknown>>, firmId?: number): Promise<void>;
@@ -315,6 +320,8 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
       lineOf: options.lineOf,
       references: options.references,
       incomingReferences: definition.incomingReferences,
+      deletePolicy: options.delete,
+      incomingReferencesProven: definition.incomingReferencesProven,
       firmScoped,
       reservedDefault: options.reservedDefault ?? false,
       firmScopedTables,
@@ -332,6 +339,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     firmScoped,
     exportEnabled,
     uniqueWithinFirm,
+    ...(options.delete ? { deletePolicy: options.delete } : {}),
     lines: options.lines ?? [],
     ...(options.lineOf ? { lineOf: options.lineOf } : {}),
     permissions: options.lineOf
@@ -342,6 +350,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
     defaults: options.defaults ?? {},
     referenceData: options.referenceData ?? [],
     incomingReferences: [],
+    incomingReferencesProven: false,
     references: options.references ?? [],
 
     register(app, ctx) {
@@ -405,6 +414,7 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         service: service as never,
         schema: options.schema,
         exportEnabled,
+        suspendEnabled: options.delete !== undefined,
         can: (action) => ctx.can(permission(options.name, action), { firmScoped }),
       });
       for (const reference of options.references ?? []) {
@@ -414,15 +424,10 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
             preHandler: referenceLookupPreHandlers(ctx, reference),
           },
           async (request) =>
-            lookupReference(
-              ctx.db,
-              reference,
-              request.query as { search?: string; ids?: string },
-              {
-                firmId: actorOf(request).firmId,
-                firmScopedTables: ctx.firmScopedTables,
-              },
-            ),
+            lookupReference(ctx.db, reference, request.query as { search?: string; ids?: string }, {
+              firmId: actorOf(request).firmId,
+              firmScopedTables: ctx.firmScopedTables,
+            }),
         );
       }
       options.routes?.({
@@ -461,22 +466,50 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
 
 /** Wire inbound references once the app's complete module list has loaded. */
 export function connectModuleReferences(modules: ModuleDefinition<BaseRecord>[]) {
-  for (const module of modules) module.incomingReferences.length = 0;
+  const allModules: ModuleDefinition<BaseRecord>[] = [];
   const visited = new Set<ModuleDefinition<BaseRecord>>();
   const connect = (source: ModuleDefinition<BaseRecord>) => {
     if (visited.has(source)) return;
     visited.add(source);
-    for (const reference of source.references) {
-      if (reference.field.includes(".")) continue;
-      const target = modules.find((item) => item.name === reference.target);
-      if (target)
-        target.incomingReferences.push({
-          field: reference.field,
-          table: physicalTable(source.table),
-          label: source.label,
-        });
-    }
+    allModules.push(source);
     for (const line of source.lines) connect(line.module as ModuleDefinition<BaseRecord>);
   };
   for (const module of modules) connect(module);
+
+  const byName = new Map(allModules.map((module) => [module.name, module]));
+  const usersByTable = new Map<string, IncomingReference[]>();
+  const provenByTable = new Map<string, boolean>();
+  for (const source of allModules) {
+    for (const reference of source.references) {
+      const targetTable = physicalTable(reference.table);
+      if (reference.field.includes(".")) {
+        provenByTable.set(targetTable, false);
+        continue;
+      }
+      const target = byName.get(reference.target);
+      if (!target) {
+        provenByTable.set(targetTable, false);
+        continue;
+      }
+      const resolvedTable = physicalTable(target.table);
+      if (resolvedTable !== targetTable) {
+        provenByTable.set(targetTable, false);
+        provenByTable.set(resolvedTable, false);
+      }
+      const users = usersByTable.get(targetTable) ?? [];
+      users.push({
+        field: reference.field,
+        table: physicalTable(source.table),
+        label: source.label,
+      });
+      usersByTable.set(targetTable, users);
+      if (!provenByTable.has(targetTable)) provenByTable.set(targetTable, true);
+    }
+  }
+  for (const module of allModules) {
+    const table = physicalTable(module.table);
+    module.incomingReferences = usersByTable.get(table) ?? [];
+    module.incomingReferencesProven = provenByTable.get(table) !== false;
+  }
+  return usersByTable;
 }

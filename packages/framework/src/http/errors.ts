@@ -7,18 +7,21 @@ export class HttpError extends Error {
   readonly kind: string;
   /** Field errors for 422, e.g. [{ path: ["password"], message: "Password is required." }]. */
   readonly issues?: Array<{ path: Array<string | number>; message: string }>;
+  readonly details?: Record<string, unknown>;
 
   constructor(
     statusCode: number,
     kind: string,
     message: string,
     issues?: Array<{ path: Array<string | number>; message: string }>,
+    details?: Record<string, unknown>,
   ) {
     super(message);
     this.name = "HttpError";
     this.statusCode = statusCode;
     this.kind = kind;
     this.issues = issues;
+    this.details = details;
   }
 }
 
@@ -42,9 +45,11 @@ export function registerErrorHandler(app: FastifyInstance): void {
       .type("application/problem+json")
       .send({
         type: `/errors/${kind}`,
+        code: kind,
         title,
         status,
         ...(known?.issues ? { issues: known.issues } : {}),
+        ...(known?.details ?? {}),
       });
   });
 }

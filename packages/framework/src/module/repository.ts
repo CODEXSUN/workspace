@@ -287,6 +287,14 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     return Number(result.numUpdatedRows) > 0;
   }
 
+  /** Physically removes a record after the service has locked it and written its history snapshot. */
+  async hardDelete(uuid: string): Promise<boolean> {
+    let query = this.db.deleteFrom(this.table).where("uuid", "=", uuid);
+    if (this.firmId !== undefined) query = query.where("firm_id", "=", this.firmId);
+    const result = await query.executeTakeFirst();
+    return Number(result.numDeletedRows) > 0;
+  }
+
   /** Un-deletes the row and writes `values` (an older version) back. */
   async restore(uuid: string, values: Row, actor: Actor): Promise<T | undefined> {
     // Older history lines still hold the generated columns.

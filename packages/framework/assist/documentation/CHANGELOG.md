@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added per-module delete policies, inbound reference usage counts, safe hard deletion with history snapshots, and explicit suspend actions.
+
 ## 1.1.0
 
 - Modules can belong to a firm (`firmScoped`): every read, write, lookup, history and private file stays inside the firm of the session.

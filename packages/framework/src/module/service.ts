@@ -14,6 +14,13 @@ import { ServiceBase } from "./service-base.ts";
 export type { ServiceDeps } from "./service-base.ts";
 
 type Values = Record<string, unknown>;
+type ReferenceUse = { label: string; count: number };
+
+function pluralLabel(label: string) {
+  if (/[^aeiou]y$/iu.test(label)) return `${label.slice(0, -1)}ies`;
+  if (/(?:s|x|ch|sh)$/iu.test(label)) return `${label}es`;
+  return `${label}s`;
+}
 
 /** Validates, saves and records each module change in one transaction. */
 const NOT_RESTORED = new Set(["uuid", "created_by", "updated_by", "created_at", "updated_at"]);
@@ -95,6 +102,50 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
           `Cannot delete this ${this.deps.label.toLowerCase()}; ${count} ${reference.label.toLowerCase()} record${count === 1 ? "" : "s"} still use it.`,
         );
     }
+  }
+  private async referenceUsages(
+    uuid: string,
+    db: import("../database/connection.ts").MigrationDb,
+    actor: Actor,
+  ): Promise<ReferenceUse[]> {
+    if (!this.deps.incomingReferencesProven)
+      throw new HttpError(
+        409,
+        "reference-unknown",
+        `Cannot prove whether this ${this.deps.label.toLowerCase()} is used; deletion was refused.`,
+      );
+    const counts = new Map<string, number>();
+    for (const reference of this.deps.incomingReferences ?? []) {
+      let query = db
+        .selectFrom(physicalTable(reference.table))
+        .select((eb) => eb.fn.countAll<number>().as("count"))
+        .where(reference.field, "=", uuid);
+      if (
+        this.deps.firmScopedTables?.has(reference.table) ||
+        this.deps.firmScopedTables?.has(physicalTable(reference.table))
+      ) {
+        if (!actor.firmId)
+          throw new HttpError(
+            403,
+            "firm-required",
+            "Choose an active firm before using this reference.",
+          );
+        query = query.where("firm_id", "=", actor.firmId);
+      }
+      let result;
+      try {
+        result = await query.executeTakeFirst();
+      } catch {
+        throw new HttpError(
+          409,
+          "reference-unknown",
+          `Cannot prove whether this ${this.deps.label.toLowerCase()} is used; deletion was refused.`,
+        );
+      }
+      const count = Number(result?.count ?? 0);
+      if (count) counts.set(reference.label, (counts.get(reference.label) ?? 0) + count);
+    }
+    return [...counts].map(([label, count]) => ({ label: pluralLabel(label), count }));
   }
   private syncFiles(
     db: import("../database/connection.ts").MigrationDb,
@@ -252,17 +303,39 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
   }
 
   async delete(uuid: string, actor: Actor): Promise<void> {
+    if (this.deps.deletePolicy === "suspend-only") {
+      await this.suspend(uuid, actor);
+      return;
+    }
     await this.beforeDelete(uuid, actor);
     await this.inTransaction(actor, async (repo, log, db) => {
       const locked = await repo.lock(uuid);
       if (!locked) throw this.notFound();
       await this.rejectReservedDefault(uuid, locked, db, actor);
       await this.guardLocked("delete", locked, actor, db);
-      await this.ensureNotReferenced(uuid, db, actor);
+      if (this.deps.deletePolicy === "when-unused") {
+        const usages = await this.referenceUsages(uuid, db, actor);
+        if (usages.length)
+          throw new HttpError(
+            409,
+            "record-in-use",
+            `This ${this.deps.label.toLowerCase()} is used and cannot be deleted.`,
+            undefined,
+            { usages },
+          );
+        if (!this.deps.activity)
+          throw new HttpError(
+            503,
+            "history-unavailable",
+            "History is unavailable; deletion was refused.",
+          );
+      } else await this.ensureNotReferenced(uuid, db, actor);
       if (!this.deps.lines?.length) {
-        if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
         const { deleted_at: _deleted, ...before } = locked;
         await log("delete", uuid, before, null);
+        if (this.deps.deletePolicy === "when-unused") {
+          if (!(await repo.hardDelete(uuid))) throw this.notFound();
+        } else if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
         return;
       }
       const id = await this.internalId(uuid, db, false, actor);
@@ -271,8 +344,25 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
       delete before.deleted_at;
       for (const line of this.deps.lines ?? [])
         await this.lineService(line, db).deleteLinesForParent(id, actor);
-      if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
       await log("delete", uuid, before, null);
+      if (this.deps.deletePolicy === "when-unused") {
+        if (!(await repo.hardDelete(uuid))) throw this.notFound();
+      } else if (!(await repo.softDelete(uuid, actor))) throw this.notFound();
+    });
+  }
+
+  async suspend(uuid: string, actor: Actor): Promise<T> {
+    await this.beforeDelete(uuid, actor);
+    return this.inTransaction(actor, async (repo, log, db) => {
+      const locked = await repo.lock(uuid);
+      if (!locked) throw this.notFound();
+      await this.rejectReservedDefault(uuid, locked, db, actor);
+      await this.guardLocked("delete", locked, actor, db);
+      if (!locked.is_active) return locked as T;
+      const { deleted_at: _deleted, ...before } = locked;
+      const record = (await repo.update(uuid, { is_active: false }, actor)) as T;
+      await log("update", uuid, before, record);
+      return record;
     });
   }
 
@@ -282,6 +372,12 @@ export class Service<T extends BaseRecord> extends ServiceBase<T> implements ISe
       if (!current) throw this.notFound();
       await this.rejectReservedDefault(uuid, current, db, actor);
       await this.guardLocked("restore", current, actor, db);
+      if (!current.deleted_at && this.deps.deletePolicy && !current.is_active && !version) {
+        const { deleted_at: _deleted, ...before } = current;
+        const record = (await repo.update(uuid, { is_active: true }, actor)) as T;
+        await log("restore", uuid, before, record);
+        return record;
+      }
       let values: Values = {};
       let snapshot: Values | undefined;
       if (version) {

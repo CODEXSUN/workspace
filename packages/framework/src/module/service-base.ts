@@ -24,6 +24,8 @@ export type ServiceDeps<T extends BaseRecord> = {
   lineOf?: string;
   references?: Array<{ field: string; table: string; label: string }>;
   incomingReferences?: Array<{ field: string; table: string; label: string }>;
+  deletePolicy?: "when-unused" | "suspend-only";
+  incomingReferencesProven?: boolean;
   firmScoped?: boolean;
   reservedDefault?: boolean;
   firmScopedTables?: ReadonlySet<string>;

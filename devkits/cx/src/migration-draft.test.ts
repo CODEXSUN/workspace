@@ -46,6 +46,10 @@ test("cx make module and cx make migration write draft files", async () => {
       join(appRoot, "api/src/modules/sample/sample.migration.ts"),
       "utf8",
     );
+    const generatedTest = readFileSync(
+      join(appRoot, "api/src/modules/sample/sample.test.ts"),
+      "utf8",
+    );
     const later = readFileSync(
       join(appRoot, "api/src/modules/sample/migrations/002_add_note.ts"),
       "utf8",
@@ -54,6 +58,7 @@ test("cx make module and cx make migration write draft files", async () => {
     assert.match(later, /draft: true/u);
     assert.match(initial, /remove draft/u);
     assert.match(later, /remove draft/u);
+    assert.match(generatedTest, /reference-chain tests follow assist\/patterns\/Pattern-1\.md/iu);
   } finally {
     assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
     rmSync(appRoot, { recursive: true, force: true });

@@ -35,6 +35,7 @@ export interface IRepository<T extends BaseRecord> {
   insert(values: Record<string, unknown>, actor: Actor): Promise<T>;
   update(uuid: string, values: Record<string, unknown>, actor: Actor): Promise<T | undefined>;
   softDelete(uuid: string, actor: Actor): Promise<boolean>;
+  hardDelete(uuid: string): Promise<boolean>;
   restore(uuid: string, values: Record<string, unknown>, actor: Actor): Promise<T | undefined>;
 }
 
@@ -46,6 +47,7 @@ export interface IService<T extends BaseRecord> {
   create(input: unknown, actor: Actor): Promise<T>;
   update(uuid: string, input: unknown, actor: Actor): Promise<T>;
   delete(uuid: string, actor: Actor): Promise<void>;
+  suspend(uuid: string, actor: Actor): Promise<T>;
   /** Brings back a deleted record, or (with `version`) the record as it was before that history entry. */
   restore(uuid: string, actor: Actor, version?: string): Promise<T>;
   history(uuid: string, actor?: Actor): Promise<ActivityEntry[]>;

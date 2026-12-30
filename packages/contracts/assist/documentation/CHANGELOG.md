@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Resource clients can suspend records; `ApiError` exposes server error codes and reference usage counts.
 - Added firm membership roles and session-selected firm fields to auth user contracts.
 - Added `field.lines()` for ordered child rows with optional minimum counts.
 
