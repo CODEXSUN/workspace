@@ -3,17 +3,18 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 
 export const PORT_KEYS = ["API_PORT", "PORT", "WEB_PORT"];
-const assignment = /^([ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|[^#\r\n]*?)([ \t]*(?:#[^\r\n]*)?)(\r?)$/gm;
+const assignment = /^([ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*)("(?:\\.|[^"\\\r\n])*"|'[^'\r\n]*'|`(?:\\.|[^`\\\r\n])*`|[^#\r\n]*?)([ \t]*(?:#[^\r\n]*)?)(\r?)$/gm;
 
 /** Parse only assignments. Keep the original text for every line we do not change. */
 export function envEntries(text) {
   const entries = new Map();
   for (const match of text.matchAll(assignment)) {
     const raw = match[3];
-    const quote = raw.startsWith('"') || raw.startsWith("'") ? raw[0] : "";
-    let value = quote ? raw.slice(1, -1) : raw.trim();
+    const quote = ['"', "'", "`"].includes(raw[0]) ? raw[0] : "";
+    const malformedQuote = Boolean(quote && (raw.length < 2 || !raw.endsWith(quote)));
+    let value = quote && !malformedQuote ? raw.slice(1, -1) : raw.trim();
     if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\r/g, "\r");
-    entries.set(match[2], { value, line: text.slice(0, match.index).split("\n").length });
+    entries.set(match[2], { value, unsupported: malformedQuote, line: text.slice(0, match.index).split("\n").length });
   }
   return entries;
 }
@@ -80,7 +81,7 @@ function localDatabaseOverlay(example, localEnv) {
   const entries = envEntries(localEnv);
   if (!isLoopbackHost(entries.get("DB_HOST")?.value)) return { text: example, skipped: "remote" };
   const copied = localDatabaseKeys.filter(key => entries.has(key)).map(key => [key, entries.get(key).value]);
-  if (copied.some(([, value]) => localDatabaseEnvValue(value) === null))
+  if (localDatabaseKeys.some(key => entries.get(key)?.unsupported) || copied.some(([, value]) => localDatabaseEnvValue(value) === null))
     return { text: example, skipped: "unsupported" };
   let result = example;
   for (const [key, value] of copied) result = setEnvValue(result, key, value, localDatabaseEnvValue);
@@ -93,7 +94,8 @@ export function mergeLocalDatabaseAccess(example, localEnv) { return localDataba
 function safeFallback(localEnv) {
   const entries = envEntries(localEnv);
   const localDatabase = isLoopbackHost(entries.get("DB_HOST")?.value);
-  const unsupported = localDatabase && localDatabaseKeys.some(key => entries.has(key) && localDatabaseEnvValue(entries.get(key).value) === null);
+  const unsupported = localDatabase && localDatabaseKeys.some(key => entries.get(key)?.unsupported ||
+    (entries.has(key) && localDatabaseEnvValue(entries.get(key).value) === null));
   const lines = [];
   for (const [key, { value }] of entries) {
     if (localDatabaseKeys.includes(key) && (!localDatabase || unsupported)) continue;

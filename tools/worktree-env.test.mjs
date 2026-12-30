@@ -87,6 +87,7 @@ test("local DB values round-trip through dotenv without changing backslashes, ha
     const cases = [
       { source: String.raw`'C:\\db\\path#part"quoted'`, expected: String.raw`C:\\db\\path#part"quoted` },
       { source: String.raw`"it's # safe"`, expected: "it's # safe" },
+      { source: '`backtick#hash\\path"quote`', expected: String.raw`backtick#hash\path"quote` },
     ];
     for (const [index, item] of cases.entries()) {
       writeFileSync(local, `DB_HOST=localhost\nDB_PORT=3306\nDB_USER=fixture\nDB_PASSWORD=${item.source}\nDB_NAME=app_dev\n`);
@@ -114,6 +115,17 @@ test("unsupported local DB quoting is skipped without exposing values", async ()
     const fallback = safeFallbackEnv(readFileSync(local, "utf8"));
     assert.equal(dotenv.parse(fallback).DB_PASSWORD, undefined);
     assert.doesNotMatch(fallback, /unsupported-secret/);
+
+    rmSync(target);
+    writeFileSync(local, "DB_HOST=localhost\nDB_PORT=3306\nDB_USER=fixture\nDB_PASSWORD=`unterminated-secret#never-copy\nDB_NAME=app_dev\n");
+    const malformed = await createWorktreeEnv(example, target, "malformed", new Set(), free, local);
+    const malformedOutput = readFileSync(target, "utf8");
+    assert.equal(malformed.localDatabaseUnsupported, true);
+    assert.doesNotMatch(malformedOutput, /unterminated-secret|never-copy/);
+    assert.equal(dotenv.parse(malformedOutput).DB_PASSWORD, "");
+    const malformedFallback = safeFallbackEnv(readFileSync(local, "utf8"));
+    assert.equal(dotenv.parse(malformedFallback).DB_PASSWORD, undefined);
+    assert.doesNotMatch(malformedFallback, /unterminated-secret|never-copy/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
