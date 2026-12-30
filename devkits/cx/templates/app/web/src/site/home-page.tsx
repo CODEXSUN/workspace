@@ -1,7 +1,7 @@
 import { Badge, Button, Card, CardDescription, CardHeader, CardTitle, deskPathForRole, useAuth } from "@codexsun/ui/web";
+import { Link } from "@tanstack/react-router";
 import { BarChart3Icon, LayoutDashboardIcon, LogInIcon, ShieldCheckIcon, ZapIcon } from "lucide-react";
 import { brand } from "../brand.ts";
-import { navigate } from "../navigation.ts";
 
 const features = [
   { icon: ZapIcon, title: "Fast to use", text: "Clean screens built for daily work, on any device." },
@@ -26,17 +26,11 @@ export function HomePage() {
         </p>
         <div className="flex flex-wrap gap-3">
           {status === "signed-in" ? (
-            <Button onClick={() => navigate(deskPathForRole(user?.role))}>
-              <LayoutDashboardIcon className="size-4" /> Dashboard
-            </Button>
+            <Button asChild><Link to={deskPathForRole(user?.role) as never}><LayoutDashboardIcon className="size-4" /> Dashboard</Link></Button>
           ) : (
-            <Button onClick={() => navigate("/login")}>
-              <LogInIcon className="size-4" /> Login
-            </Button>
+            <Button asChild><Link to={"/login" as never}><LogInIcon className="size-4" /> Login</Link></Button>
           )}
-          <Button variant="outline" onClick={() => navigate("/contact")}>
-            Contact us
-          </Button>
+          <Button asChild variant="outline"><Link to={"/contact" as never}>Contact us</Link></Button>
         </div>
       </section>
       <section className="grid gap-4 sm:grid-cols-3">

@@ -12,7 +12,8 @@
     "web:dev": "vite --config web/vite.config.ts",
     "typecheck": "tsc --noEmit -p api/tsconfig.json && tsc --noEmit -p web/tsconfig.json",
     "test": "node --test \"api/src/modules/**/*.test.ts\"",
-    "check": "pnpm --dir ../.. cx check {{APP_SLUG}}"
+    "check": "pnpm --dir ../.. cx check {{APP_SLUG}}",
+    "test:browser": "node web/tests/navigation.browser.mjs"
   },
   "dependencies": {
     "@codexsun/contracts": "workspace:*",
@@ -20,6 +21,8 @@
     "@codexsun/framework": "workspace:*",
     "@codexsun/platform": "workspace:*",
     "@codexsun/ui": "workspace:*",
+    "@tanstack/react-query": "^5.108.9",
+    "@tanstack/react-router": "^1.171.0",
     "lucide-react": "^1.95.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
@@ -31,6 +34,7 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.4.0",
+    "playwright": "^1.66.1",
     "tailwindcss": "4.3.5",
     "typescript": "^5.9.3",
     "vite": "^8.4.5"

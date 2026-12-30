@@ -1,4 +1,6 @@
-import { toast, UpsertForm, type UpsertFormFieldConfig, type UpsertFormValue } from "@codexsun/ui/web";
+import { GlobalLoader, toast, UpsertForm, type UpsertFormFieldConfig, type UpsertFormValue, useAuth } from "@codexsun/ui/web";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import { type BaseRecord, request{{FILE_IMPORT}} } from "@codexsun/contracts";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { {{MODEL_NAME}}Schema{{FILE_PATH_IMPORT}} } from "@{{APP_SLUG}}/shared/{{ENTITY_PATH}}";
@@ -42,18 +44,18 @@ const initialValues: Record<string, UpsertFormValue> = {
 {{INITIAL_VALUES}}
 };
 
-const moduleBase = () => {
-  const parts = window.location.pathname.split("/");
+const moduleBase = (pathname: string) => {
+  const parts = pathname.split("/");
   const index = parts.indexOf("{{ENTITY_SLUG}}");
   return index < 0 ? "/{{ENTITY_SLUG}}" : parts.slice(0, index + 1).join("/");
 };
-const go = (to: string) => {
-  window.history.pushState({}, "", to);
-  window.dispatchEvent(new PopStateEvent("popstate"));
-};
 
 export function {{COMPONENT_NAME}}FormPage() {
-  const id = window.location.pathname.split("/").filter(Boolean).at(-1);
+  const { user } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const id = location.pathname.split("/").filter(Boolean).at(-1);
   const editing = Boolean(id && id !== "new" && id !== "{{ENTITY_SLUG}}");
   const [values, setValues] = useState<Record<string, UpsertFormValue>>(initialValues);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -61,16 +63,10 @@ export function {{COMPONENT_NAME}}FormPage() {
   const [saving, setSaving] = useState(false);
 {{FILE_SETUP}}
   const previous = useRef<Record<string, unknown>>({});
-  const [tickOptions, setTickOptions] = useState<Record<string, { value: string; label: string; group?: string; inactive?: boolean }[]>>({});{{REF_LOOKUP_SETUP}}
-  const fields: UpsertFormFieldConfig[] = [
-{{FORM_PARTS}}
-    { name: "is_active", label: "Active", type: "switch" },
-  ];
-
-  useEffect(() => {
-    let cancelled = false;
-    type Choice = BaseRecord & { code?: string; name?: string; [key: string]: unknown };
-    async function loadOptions() {
+  const tickOptionsQuery = useQuery({
+    queryKey: ["{{ENTITY_SLUG}}", "tick-options", user?.id],
+    queryFn: async () => {
+      type Choice = BaseRecord & { code?: string; name?: string; [key: string]: unknown };
       const entries = await Promise.all(tickRefs.map(async (ref) => {
         const rows: Choice[] = [];
         for (let page = 1; ; page++) {
@@ -83,24 +79,27 @@ export function {{COMPONENT_NAME}}FormPage() {
           return { value: row.code!, label: row.name || row.code!, group: typeof group === "string" ? group : "Other", inactive: !row.is_active };
         })] as const;
       }));
-      if (!cancelled) setTickOptions(Object.fromEntries(entries));
-    }
-    void loadOptions().catch((cause) => {
-      if (!cancelled) setError(cause instanceof Error ? cause.message : "Could not load choices.");
-    });
-    return () => { cancelled = true; };
-  }, []);
+      return Object.fromEntries(entries);
+    },
+  });
+  const tickOptions = tickOptionsQuery.data ?? {};{{REF_LOOKUP_SETUP}}
+  const fields: UpsertFormFieldConfig[] = [
+{{FORM_PARTS}}
+    { name: "is_active", label: "Active", type: "switch" },
+  ];
+
 {{REF_LOOKUP_EFFECT}}
+  const recordQuery = useQuery({
+    queryKey: ["{{ENTITY_SLUG}}", "record", id, user?.id],
+    queryFn: () => {{CAMEL}}Api.get(id!),
+    enabled: editing && Boolean(id),
+  });
   useEffect(() => {
-    if (!editing || !id) return;
-    {{CAMEL}}Api
-      .get(id)
-      .then((record) => {
-        previous.current = record as unknown as Record<string, unknown>;
-        setValues({ ...initialValues, ...fromApi(previous.current, lineTree) } as Record<string, UpsertFormValue>);{{REF_LOAD_SELECTED}}
-      })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : "Could not load this {{SINGULAR_LOWER}}."));
-  }, [editing, id]);
+    const record = recordQuery.data;
+    if (!record) return;
+    previous.current = record as unknown as Record<string, unknown>;
+    setValues({ ...initialValues, ...fromApi(previous.current, lineTree) } as Record<string, UpsertFormValue>);{{REF_LOAD_SELECTED}}
+  }, [recordQuery.data]);
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -117,8 +116,9 @@ export function {{COMPONENT_NAME}}FormPage() {
       const payload = { ...checked.data, version: previous.current.version };
       if (editing && id) await {{CAMEL}}Api.update(id, payload);
       else await {{CAMEL}}Api.create(checked.data);
+      await queryClient.invalidateQueries({ queryKey: ["{{ENTITY_SLUG}}"] });
       toast.success(editing ? "{{SINGULAR_LABEL}} saved" : "{{SINGULAR_LABEL}} created");
-      go(moduleBase());
+      await navigate({ to: moduleBase(location.pathname) as never, search: true });
     } catch (cause) {
       if (cause instanceof ApiError) setErrors(cause.fields);
       setError(cause instanceof Error ? cause.message : "Save failed.");
@@ -126,6 +126,8 @@ export function {{COMPONENT_NAME}}FormPage() {
       setSaving(false);
     }
   };
+
+  if (editing && recordQuery.isPending) return <GlobalLoader />;
 
   return (
     <div className="w-full">
@@ -135,7 +137,7 @@ export function {{COMPONENT_NAME}}FormPage() {
 {{FORM_LAYOUT}}
         values={values}
         errors={errors}
-        error={error || undefined}
+        error={error || (recordQuery.error instanceof Error ? recordQuery.error.message : undefined) || (tickOptionsQuery.error instanceof Error ? tickOptionsQuery.error.message : undefined)}
         saving={saving}
 {{FILE_PROP}}
         onChange={(name, value) => setValues((current) => ({ ...current, [name]: value }))}

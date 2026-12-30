@@ -4,9 +4,21 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { root } from "./core/paths.ts";
+import { makePage } from "./make-page.ts";
 import { makeMigration } from "./make-migration.ts";
 import { makeModule } from "./make-module.ts";
 import { webRoutes } from "./make-page.ts";
+
+function addCurrentWebFoundation(appRoot: string) {
+  const webRoot = join(appRoot, "web");
+  mkdirSync(join(webRoot, "src"), { recursive: true });
+  writeFileSync(join(appRoot, "package.json"), JSON.stringify({ dependencies: {
+    "@tanstack/react-query": "^5.0.0",
+    "@tanstack/react-router": "^1.0.0",
+  } }));
+  writeFileSync(join(webRoot, "src", "app.tsx"), "QueryClientProvider RouterProvider");
+  writeFileSync(join(webRoot, "src", "list-route-state.ts"), "export type RouteSearch = Record<string, unknown>;");
+}
 
 test("new module and later migration stubs keep unfinished migrations as drafts", () => {
   for (const stub of ["migration.stub", "migration-extend.stub", "migration-change.stub"]) {
@@ -27,6 +39,7 @@ test("cx make module and cx make migration write draft files", async () => {
       join(appRoot, "cx.app.json"),
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
+    addCurrentWebFoundation(appRoot);
     await makeModule(appSlug, "sample", "name:text", { dryRun: false, force: false });
     await makeMigration(appSlug, "sample", "add_note", { dryRun: false, force: false });
     const initial = readFileSync(
@@ -56,6 +69,7 @@ test("grouped migrations are written where the registry imports them", async () 
       join(appRoot, "cx.app.json"),
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
+    addCurrentWebFoundation(appRoot);
     await makeModule(appSlug, "places", "name:text", {
       dryRun: false,
       force: false,
@@ -98,6 +112,7 @@ test("reference-data generation creates and wires an empty set without replacing
       join(appRoot, "cx.app.json"),
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
+    addCurrentWebFoundation(appRoot);
     await makeModule(appSlug, "places", "name:text", {
       dryRun: false,
       force: false,
@@ -143,6 +158,7 @@ test("grouped line modules import grouped contracts and sibling module files", a
       join(appRoot, "cx.app.json"),
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
+    addCurrentWebFoundation(appRoot);
     await makeModule(appSlug, "orders", "items:lines(item)", {
       dryRun: false,
       force: false,
@@ -191,6 +207,7 @@ test("reference lists keep 500 rows and batch id hydration at 200", async () => 
       join(appRoot, "cx.app.json"),
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
+    addCurrentWebFoundation(appRoot);
     await makeModule(appSlug, "clients", "name:text", { dryRun: false, force: false });
     await makeModule(appSlug, "regions", "name:text", { dryRun: false, force: false });
     await makeModule(appSlug, "groups", "name:text,region_id:ref(regions)", {
@@ -208,7 +225,7 @@ test("reference lists keep 500 rows and batch id hydration at 200", async () => 
       join(appRoot, "api/src/modules/requests/requests.module.ts"),
       "utf8",
     );
-    assert.match(list, /list\(\{ per_page: 500 \}\)/u);
+    assert.match(list, /list\(\{ per_page: 500, page: 1 \}\)/u);
     assert.match(list, /Math\.ceil\(ids\.length \/ 200\)/u);
     assert.match(list, /Promise\.all\(\s*batches\.map/u);
     assert.match(list, /batch\.join\(","\)/u);
@@ -228,4 +245,45 @@ test("common Location routes are available in both user and admin desks", async 
   } as never);
   assert.match(source, /item\.desk === desk/u);
   assert.match(source, /desk === "admin" && item\.group === "common\/location"/u);
+});
+
+test("cx make page tracks its generated routes for future safe regeneration", async () => {
+  const appSlug = `pagetest${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(join(appRoot, "cx.app.json"), JSON.stringify({ name: appSlug, port: 5099, entities: [] }));
+    addCurrentWebFoundation(appRoot);
+    await makePage(appSlug, "widgets", "name:text", { dryRun: false, force: false });
+    const manifest = JSON.parse(readFileSync(join(appRoot, ".cx/generated.json"), "utf8")) as Record<string, string>;
+    assert.ok(manifest[`apps/${appSlug}/web/src/generated/routes.tsx`]);
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
+});
+
+test("page and module generation refuse older apps without changing them", async () => {
+  const appSlug = `legacytest${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  const configPath = join(appRoot, "cx.app.json");
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(configPath, JSON.stringify({ name: appSlug, port: 5099, entities: [] }, null, 2));
+    const before = readFileSync(configPath, "utf8");
+    await assert.rejects(
+      makePage(appSlug, "widgets", "name:text", { dryRun: false, force: false }),
+      /Cannot generate a page.*missing the create-app routing foundation.*No files were changed/u,
+    );
+    await assert.rejects(
+      makeModule(appSlug, "widgets", "name:text", { dryRun: false, force: false }),
+      /Cannot generate a module.*missing the create-app routing foundation.*No files were changed/u,
+    );
+    assert.equal(readFileSync(configPath, "utf8"), before);
+    assert.equal(existsSync(join(appRoot, "web", "src", "generated")), false);
+    assert.equal(existsSync(join(appRoot, "web", "src", "modules")), false);
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
 });

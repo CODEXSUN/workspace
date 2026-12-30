@@ -12,11 +12,12 @@ import {
   useAuth,
   WorkspaceCanvas,
 } from "@codexsun/ui/web";
+import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { useAppSignOut } from "../auth-navigation.ts";
 import { brand } from "../brand.ts";
 import quotes from "../data/quotes.json";
 import { resolveGeneratedRoute } from "../generated/routes.tsx";
-import { navigate } from "../navigation.ts";
 import type { DeskConfig } from "./types.ts";
 
 const OVERVIEW = "Overview";
@@ -24,13 +25,15 @@ const OVERVIEW = "Overview";
 /** One shell for every desk: locked MainLayout, the desk's own menu, pages inside WorkspaceCanvas. */
 export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
   const auth = useAuth();
+  const navigate = useNavigate();
+  const signOut = useAppSignOut();
   const inner = path.slice(desk.base.length) || "/";
   const page = desk.pages.find((item) => inner === item.path || inner.startsWith(`${item.path}/`));
   // Every desk has Settings (theme, palette, density) from the footer button, even if its menu does not list it.
   const settings = inner === "/settings";
   const profile = inner === "/profile";
   const route = resolveGeneratedRoute(inner, desk.key);
-  const go = (to: string) => () => navigate(`${desk.base}${to}` || "/");
+  const go = (to: string) => () => void navigate({ to: (`${desk.base}${to}` || "/") as never });
 
   const sections = [...new Set(desk.pages.map((item) => item.section))];
   const navigation: MainLayoutNavigationSection[] = sections.map((section) => ({
@@ -38,7 +41,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
     icon: desk.pages.find((item) => item.section === section)?.icon,
     items: desk.pages
       .filter((item) => item.section === section)
-      .map((item) => ({ label: item.label, icon: item.icon, active: item === page, onSelect: go(item.path) })),
+      .map((item) => ({ label: item.label, icon: item.icon, active: item === page, href: `${desk.base}${item.path}` })),
   }));
 
   const selected = profile ? "Profile" : settings ? "Settings" : (page?.label ?? OVERVIEW);
@@ -77,7 +80,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
         email: auth.user?.email ?? "",
         fallback: (auth.user?.name ?? "U").slice(0, 1).toUpperCase(),
       }}
-      onLogout={auth.signOut}
+      onLogout={signOut}
       headerBreadcrumbs={breadcrumbs}
       headerActions={actions}
       statusLabel={poweredByLabel()}

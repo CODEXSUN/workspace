@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stub, writePlan } from "./core/files.ts";
 import { root } from "./core/paths.ts";
+import { assertListGenerationCompatible } from "./list-generation-compat.ts";
 import { camel, fail, pascal, slug, snake, title } from "./core/text.ts";
 import {
   type AppConfig,
@@ -131,6 +132,7 @@ export async function makeModule(
   const config = JSON.parse(await readFile(configPath, "utf8")) as AppConfig & {
     generatedBy?: string;
   };
+  await assertListGenerationCompatible(appRoot, appSlug, "module");
   const fields = parsedFields ?? parseFields(fieldsArg);
   const compositeUnique = (options.unique ?? []).map((value) =>
     value.split("+").map((name) => name.trim()),
@@ -607,13 +609,9 @@ export async function makeModule(
       ? 'import { request } from "@codexsun/contracts";\n'
       : "",
     REFERENCE_LABELS: "",
-    REFERENCE_SETUP: fields.some((field) => field.type === "ref")
-      ? `\n  const [referenceLabels, setReferenceLabels] = useState<Record<string, Record<string, string> | "NO_ACCESS">>({});`
-      : "",
-    REFERENCE_LOAD: fields.some((field) => field.type === "ref")
-      ? `
-      const pageRows = (await ${camel(entitySlug)}Api.list({ per_page: 500 })).items;
-      setRows(pageRows);
+    REFERENCE_SETUP: fields.some((field) => field.type === "ref") ? `\n  const [referenceLabels, setReferenceLabels] = useState<Record<string, Record<string, string> | "NO_ACCESS">>({});` : "",
+    REFERENCE_QUERY: fields.some((field) => field.type === "ref") ? `
+      const pageRows = (await ${camel(entitySlug)}Api.list({ per_page: 500, page: 1 })).items;
       const names = await Promise.all(${JSON.stringify(fields.filter((field) => field.type === "ref").map((field) => field.name))}.map(async (field) => {
         const ids = [...new Set(pageRows.map((record) => String(record[field as keyof ${pascal(singular)}] ?? "")).filter(Boolean))];
         if (!ids.length) return [field, {}] as const;
@@ -626,8 +624,10 @@ export async function makeModule(
           throw cause;
         }
       }));
-      setReferenceLabels(Object.fromEntries(names));`
-      : `setRows((await ${camel(entitySlug)}Api.list({ per_page: 500 })).items);`,
+      return { rows: pageRows, referenceLabels: Object.fromEntries(names) };` : `
+      const result = await ${camel(entitySlug)}Api.list({ per_page: 500, page: 1 });
+      return { rows: result.items, referenceLabels: {} };
+    `,
     FORM_FIELDS: fields
       .filter((field) => field.type !== "lines" && field.type !== "ticks")
       .map((field) => {
