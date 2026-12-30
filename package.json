@@ -24,7 +24,7 @@
     "test:tools": "node --test tools/version-bump.test.mjs tools/release.test.mjs tools/accept.test.mjs tools/ready.test.mjs tools/release-lock.test.mjs tools/task-change.test.mjs tools/github-helper.test.mjs tools/worktree-env.test.mjs tools/worktree-sync.test.mjs tools/worktree-clean.test.mjs tools/worktree-size.test.mjs tools/worktree-cold.test.mjs",
     "lint": "pnpm exec biome check .",
     "format": "pnpm exec biome check --write .",
-    "test": "node --test tools/release.test.mjs tools/version-bump.test.mjs tools/accept.test.mjs tools/ready.test.mjs tools/release-lock.test.mjs tools/task-change.test.mjs tools/github-helper.test.mjs tools/worktree-size.test.mjs tools/worktree-cold.test.mjs packages/framework/src/module/reference-visibility.test.ts && pnpm -r --if-present test",
+    "test": "node --test tools/release.test.mjs tools/version-bump.test.mjs tools/accept.test.mjs tools/ready.test.mjs tools/release-lock.test.mjs tools/task-change.test.mjs tools/github-helper.test.mjs tools/worktree-size.test.mjs tools/worktree-cold.test.mjs packages/framework/src/module/reference-visibility.test.ts packages/platform/src/modules/changelog/changelog.integration.test.ts && pnpm -r --if-present test",
     "build": "pnpm -r --if-present build",
     "worktree": "node tools/worktree.mjs",
     "wt": "node tools/worktree.mjs",
