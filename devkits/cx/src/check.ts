@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import ts from "typescript";
+import { camel } from "./core/text.ts";
 import { tickName } from "./module-lines.ts";
 
 /**
@@ -433,6 +434,22 @@ export function checkApp(root: string, appSlug: string): number {
           ? "line module cannot define its own permissions or routes"
           : undefined,
       );
+    }
+    if (module.referenceData && moduleText) {
+      const referenceName = `${camel(m)}Reference`;
+      const referenceImport = `import { ${referenceName} } from "./${m}.reference.ts";`;
+      if (!moduleText.includes(referenceImport))
+        add(
+          join(apiDir, `${m}.module.ts`),
+          0,
+          "reference-data module must import its declared reference file",
+        );
+      if (!moduleText.includes(`referenceData: [${referenceName}]`))
+        add(
+          join(apiDir, `${m}.module.ts`),
+          0,
+          "reference-data module must register its declared reference set",
+        );
     }
     for (const field of module.fields ?? []) {
       if (field.type === "bool") {

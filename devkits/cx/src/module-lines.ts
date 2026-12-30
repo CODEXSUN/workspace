@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { camel, pascal, title } from "./core/text.ts";
 import type { AppConfig, EntityConfig, Field } from "./core/types.ts";
 import { fieldConfig, moduleField } from "./fields.ts";
@@ -15,13 +16,20 @@ export function lineParts(app: string, entity: EntityConfig, config: AppConfig, 
   const ticks = children.filter((f) => f.type === "ticks");
   const lines = children.filter((f) => f.type === "lines");
   const schemaImports = lines.map((f) => {
+    const child = config.entities.find((entry) => entry.slug === f.sample);
     const name = f.sample!;
     const model = pascal(singularName(name));
-    return `import { type ${model}, ${model}Schema } from "@${app}/shared/${name}";`;
+    const contractPath = child?.group ? `${child.group}/${name}` : name;
+    return `import { type ${model}, ${model}Schema } from "@${app}/shared/${contractPath}";`;
   }).join("\n");
-  const moduleImports = lines.map((f) =>
-    `import { ${camel(f.sample!)}Module } from "../${f.sample}/${f.sample}.module.ts";`,
-  ).join("\n");
+  const moduleDirectory = `${entity.group ? `${entity.group}/` : ""}${entity.slug}`;
+  const moduleImports = lines.map((f) => {
+    const child = config.entities.find((entry) => entry.slug === f.sample);
+    const childDirectory = `${child?.group ? `${child.group}/` : ""}${f.sample}`;
+    let importPath = posix.relative(moduleDirectory, childDirectory);
+    if (!importPath.startsWith(".")) importPath = `./${importPath}`;
+    return `import { ${camel(f.sample!)}Module } from "${importPath}/${f.sample}.module.ts";`;
+  }).join("\n");
   const tickSchemas = ticks.map((f) => {
     const name = tickName(entity.slug, f.name);
     return `export const ${name}Schema = z.object({ code: field.text("Code") });`;

@@ -398,6 +398,12 @@ export async function makeModule(
       .join("\n"),
     TICK_MODULES: lines.tickModules,
     MODULE_LINES: lines.mounts ? `\n  lines: [${lines.mounts}],` : "",
+    REFERENCE_IMPORT: entity.referenceData
+      ? `import { ${camel(entitySlug)}Reference } from "./${entitySlug}.reference.ts";`
+      : "",
+    REFERENCE_OPTION: entity.referenceData
+      ? `\n  referenceData: [${camel(entitySlug)}Reference],`
+      : "",
     LINE_OF: lineOf ? `\n  lineOf: ${JSON.stringify(lineOf)},` : "",
     MODULE_DEFAULTS: lineOf ? "" : '\n  defaults: { user: ["view", "create", "update"] },',
     ENTITY_PATH: `${entity.group ? `${entity.group}/` : ""}${entitySlug}`,
@@ -660,6 +666,14 @@ export async function makeModule(
       await stub(appRoot, "module", source, values),
     );
   }
+  const referenceFile = join(
+    appRoot,
+    "api/src/modules",
+    entity.group ? `${entity.group}/${entitySlug}` : entitySlug,
+    `${entitySlug}.reference.ts`,
+  );
+  if (entity.referenceData && !existsSync(referenceFile))
+    plan.set(referenceFile, await stub(appRoot, "module", "reference", values));
   // Extra routes: made once, then the file is yours (never replaced).
   const modulePath = `${entity.group ? `${entity.group}/` : ""}${entitySlug}`;
   const routesFile = join(appRoot, "api/src/modules", modulePath, `${entitySlug}.routes.ts`);

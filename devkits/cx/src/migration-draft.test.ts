@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { root } from "./core/paths.ts";
@@ -41,6 +41,141 @@ test("cx make module and cx make migration write draft files", async () => {
     assert.match(later, /draft: true/u);
     assert.match(initial, /remove draft/u);
     assert.match(later, /remove draft/u);
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
+});
+
+test("grouped migrations are written where the registry imports them", async () => {
+  const appSlug = `groupmigration${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(
+      join(appRoot, "cx.app.json"),
+      JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
+    );
+    await makeModule(appSlug, "places", "name:text", {
+      dryRun: false,
+      force: false,
+      group: "common/location",
+    });
+    await makeMigration(appSlug, "places", "add_area", { dryRun: false, force: false });
+
+    const groupedMigration = join(
+      appRoot,
+      "api/src/modules/common/location/places/migrations/002_add_area.ts",
+    );
+    const flatMigration = join(appRoot, "api/src/modules/places/migrations/002_add_area.ts");
+    const registry = readFileSync(join(appRoot, "api/src/modules/index.ts"), "utf8");
+    assert.equal(existsSync(groupedMigration), true);
+    assert.equal(existsSync(flatMigration), false);
+    assert.match(
+      registry,
+      /\.\/common\/location\/places\/migrations\/002_add_area\.ts/u,
+    );
+    assert.equal(
+      existsSync(join(appRoot, "api/src/modules/common/location/places/migrations/002_add_area.ts")),
+      true,
+    );
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
+});
+
+test("reference-data generation creates and wires an empty set without replacing approved rows", async () => {
+  const appSlug = `refdata${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  const referencePath = join(
+    appRoot,
+    "api/src/modules/common/location/places/places.reference.ts",
+  );
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(
+      join(appRoot, "cx.app.json"),
+      JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
+    );
+    await makeModule(appSlug, "places", "name:text", {
+      dryRun: false,
+      force: false,
+      group: "common/location",
+      referenceData: true,
+    });
+
+    const generated = readFileSync(referencePath, "utf8");
+    const module = readFileSync(
+      join(appRoot, "api/src/modules/common/location/places/places.module.ts"),
+      "utf8",
+    );
+    const config = JSON.parse(readFileSync(join(appRoot, "cx.app.json"), "utf8")) as {
+      entities: Array<{ slug: string; referenceData?: boolean }>;
+    };
+    assert.match(generated, /rows: \[\]/u, "generation adds no unapproved seed rows");
+    assert.match(generated, /satisfies ReferenceDataSet/u);
+    assert.match(module, /import \{ placesReference \} from "\.\/places\.reference\.ts"/u);
+    assert.match(module, /referenceData: \[placesReference\]/u);
+    assert.equal(config.entities.find((item) => item.slug === "places")?.referenceData, true);
+
+    const approved = `${generated}\n// approved reference data marker\n`;
+    writeFileSync(referencePath, approved);
+    await makeModule(
+      appSlug,
+      "places",
+      "name:text",
+      { dryRun: false, force: true, group: "common/location", referenceData: true },
+    );
+    assert.equal(readFileSync(referencePath, "utf8"), approved);
+  } finally {
+    assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
+    rmSync(appRoot, { recursive: true, force: true });
+  }
+});
+
+test("grouped line modules import grouped contracts and sibling module files", async () => {
+  const appSlug = `grouplines${randomBytes(4).toString("hex")}`;
+  const appRoot = join(root, "apps", appSlug);
+  try {
+    mkdirSync(appRoot, { recursive: true });
+    writeFileSync(
+      join(appRoot, "cx.app.json"),
+      JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
+    );
+    await makeModule(appSlug, "orders", "items:lines(item)", {
+      dryRun: false,
+      force: false,
+      group: "common/location",
+    });
+    await makeModule(appSlug, "item", "name:text", {
+      dryRun: false,
+      force: false,
+      group: "common/location",
+      lineOf: "orders",
+    });
+
+    const parentContract = readFileSync(
+      join(appRoot, "shared/common/location/orders/orders.contract.ts"),
+      "utf8",
+    );
+    const parentModule = readFileSync(
+      join(appRoot, "api/src/modules/common/location/orders/orders.module.ts"),
+      "utf8",
+    );
+    assert.match(
+      parentContract,
+      new RegExp(`from "@${appSlug}/shared/common/location/item"`, "u"),
+    );
+    assert.match(parentModule, /from "\.\.\/item\/item\.module\.ts"/u);
+    assert.equal(
+      existsSync(join(appRoot, "shared/common/location/item/item.contract.ts")),
+      true,
+    );
+    assert.equal(
+      existsSync(join(appRoot, "api/src/modules/common/location/item/item.module.ts")),
+      true,
+    );
   } finally {
     assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
     rmSync(appRoot, { recursive: true, force: true });

@@ -34,8 +34,9 @@ export async function makeMigration(
   const file = `${String(entity.migrations.length + 2).padStart(3, "0")}_${step}`;
   entity.migrations.push(file);
   const plan = new Map<string, string>();
+  const modulePath = `${entity.group ? `${entity.group}/` : ""}${moduleSlug}`;
   plan.set(
-    join(appRoot, "api/src/modules", moduleSlug, "migrations", `${file}.ts`),
+    join(appRoot, "api/src/modules", modulePath, "migrations", `${file}.ts`),
     await stub(appRoot, "module", "migration-change", {
       TABLE: entity.table ?? snake(moduleSlug),
       STEP: file,

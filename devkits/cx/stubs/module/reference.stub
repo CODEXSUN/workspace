@@ -1,0 +1,10 @@
+import type { ReferenceDataSet } from "@codexsun/framework";
+
+/** Add approved reference rows here; cx creates no seed data. */
+export const {{CAMEL}}Reference = {
+  name: "{{APP_SLUG}}_{{ENTITY_SLUG}}",
+  version: "1",
+  table: "{{TABLE}}",
+  key: "uuid",
+  rows: [],
+} satisfies ReferenceDataSet;

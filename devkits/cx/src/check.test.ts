@@ -16,6 +16,7 @@ function fixture() {
   const entities: {
     slug: string;
     kind: string;
+    referenceData?: boolean;
     lineOf?: string;
     fields: { name: string; type: string; sample?: string; ref?: string }[];
   }[] = [
@@ -161,6 +162,30 @@ test("check fails while a migration remains marked as a draft", () => {
 test("check accepts nested lines and standalone tick references", () => {
   const f = fixture();
   try {
+    assert.equal(f.check().count, 0);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("check requires declared reference data to be imported and registered", () => {
+  const f = fixture();
+  try {
+    const request = f.entities[0];
+    assert.ok(request);
+    request.referenceData = true;
+    f.config();
+    f.put("api/src/modules/request/request.reference.ts", "export const requestReference = {};\n");
+    f.put("api/src/modules/request/request.module.ts", "export const requestModule = {};\n");
+
+    const missing = f.check();
+    assert.match(missing.logs, /must import its declared reference file/u);
+    assert.match(missing.logs, /must register its declared reference set/u);
+
+    f.put(
+      "api/src/modules/request/request.module.ts",
+      'import { requestReference } from "./request.reference.ts";\nexport const requestModule = { referenceData: [requestReference] };\n',
+    );
     assert.equal(f.check().count, 0);
   } finally {
     f.cleanup();
