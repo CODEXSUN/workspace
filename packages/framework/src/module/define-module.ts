@@ -37,16 +37,49 @@ export type ModuleReference = {
   target: string;
   title: string;
   /** Ancestor labels, each joined through the named UUID reference field. */
-  trail?: Array<{ field: string; table: string; title: string }>;
+  trail?: Array<{ field: string; table: string; target: string; title: string }>;
 };
+
+type ReferenceLookupScope = {
+  firmId?: number;
+  firmScopedTables?: ReadonlySet<string>;
+};
+
+/** Each lookup label reveals names from every module in its ancestry, so check each view right. */
+export function referenceLookupPreHandlers(
+  ctx: Pick<IModuleContext, "can" | "firmScopedTables">,
+  reference: ModuleReference,
+) {
+  return [
+    { target: reference.target, table: reference.table },
+    ...(reference.trail ?? []).map(({ target, table }) => ({ target, table })),
+  ].map(({ target, table }) =>
+    ctx.can(permission(target, "view"), {
+      firmScoped:
+        ctx.firmScopedTables.has(table) || ctx.firmScopedTables.has(physicalTable(table)),
+    }),
+  );
+}
 
 /** Shared id hydration and server search for generated reference lookups. */
 export async function lookupReference(
   db: Database,
   reference: ModuleReference,
   query: { search?: string; ids?: string },
-  firmId?: number,
+  scope: ReferenceLookupScope = {},
 ): Promise<Array<{ value: string; label: string }>> {
+  const scoped = (table: string) =>
+    scope.firmScopedTables?.has(table) === true ||
+    scope.firmScopedTables?.has(physicalTable(table)) === true;
+  const applyFirmScope = <T extends { where: (...args: never[]) => T }>(
+    queryRows: T,
+    table: string,
+  ) => {
+    if (!scoped(table)) return queryRows;
+    if (scope.firmId === undefined)
+      throw new HttpError(403, "firm-required", "Choose an active firm before using this lookup.");
+    return queryRows.where("firm_id" as never, "=" as never, scope.firmId as never);
+  };
   const trail = reference.trail ?? [];
   async function withAncestry(rows: Array<Record<string, unknown>>) {
     if (!rows.length) return [];
@@ -67,7 +100,7 @@ export async function lookupReference(
         .selectFrom(physicalTable(item.table))
         .select(fields as never)
         .where("uuid", "in", uniqueParentIds);
-      if (firmId !== undefined) queryRows = queryRows.where("firm_id", "=", firmId);
+      queryRows = applyFirmScope(queryRows, item.table);
       const found = (await queryRows.execute()) as unknown as Array<Record<string, unknown>>;
       const byUuid = new Map(found.map((row) => [String(row.uuid), row]));
       const nextParentIds: string[] = [];
@@ -99,7 +132,7 @@ export async function lookupReference(
       .selectFrom(physicalTable(reference.table))
       .select(targetFields as never)
       .where("uuid", "in", ids);
-    if (firmId !== undefined) rowsQuery = rowsQuery.where("firm_id", "=", firmId);
+    rowsQuery = applyFirmScope(rowsQuery, reference.table);
     const rows = (await rowsQuery.orderBy(reference.title).execute()) as unknown as Array<
       Record<string, unknown>
     >;
@@ -113,7 +146,7 @@ export async function lookupReference(
     .select(targetFields as never)
     .where("deleted_at", "is", null)
     .where("is_active", "=", true);
-  if (firmId !== undefined) rows = rows.where("firm_id", "=", firmId);
+  rows = applyFirmScope(rows, reference.table);
   if (search) rows = rows.where(reference.title, "like", `%${search.replace(/[\\%_]/gu, "\\$&")}%`);
   const found = (await rows.orderBy(reference.title).limit(50).execute()) as unknown as Array<
     Record<string, unknown>
@@ -375,20 +408,20 @@ export function defineModule<T extends BaseRecord>(options: ModuleOptions<T>): M
         can: (action) => ctx.can(permission(options.name, action), { firmScoped }),
       });
       for (const reference of options.references ?? []) {
-        const targetFirmScoped = ctx.firmScopedTables.has(reference.table);
         app.get(
           `${path}/lookup/${reference.field}`,
           {
-            preHandler: ctx.can(permission(reference.target, "view"), {
-              firmScoped: targetFirmScoped,
-            }),
+            preHandler: referenceLookupPreHandlers(ctx, reference),
           },
           async (request) =>
             lookupReference(
               ctx.db,
               reference,
               request.query as { search?: string; ids?: string },
-              targetFirmScoped ? actorOf(request).firmId : undefined,
+              {
+                firmId: actorOf(request).firmId,
+                firmScopedTables: ctx.firmScopedTables,
+              },
             ),
         );
       }

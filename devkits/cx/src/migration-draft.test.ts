@@ -56,12 +56,28 @@ test("reference lists keep 500 rows and batch id hydration at 200", async () => 
       JSON.stringify({ name: appSlug, port: 5099, entities: [] }),
     );
     await makeModule(appSlug, "clients", "name:text", { dryRun: false, force: false });
-    await makeModule(appSlug, "requests", "client_id:ref(clients),title:text", { dryRun: false, force: false });
+    await makeModule(appSlug, "regions", "name:text", { dryRun: false, force: false });
+    await makeModule(appSlug, "groups", "name:text,region_id:ref(regions)", {
+      dryRun: false,
+      force: false,
+    });
+    await makeModule(
+      appSlug,
+      "requests",
+      "client_id:ref(clients),group_id:ref(groups),title:text",
+      { dryRun: false, force: false },
+    );
     const list = readFileSync(join(appRoot, "web/src/modules/requests/list.page.tsx"), "utf8");
+    const module = readFileSync(
+      join(appRoot, "api/src/modules/requests/requests.module.ts"),
+      "utf8",
+    );
     assert.match(list, /list\(\{ per_page: 500 \}\)/u);
     assert.match(list, /Math\.ceil\(ids\.length \/ 200\)/u);
     assert.match(list, /Promise\.all\(\s*batches\.map/u);
     assert.match(list, /batch\.join\(","\)/u);
+    assert.match(module, /target: "regions"/u);
+    assert.match(module, /target: "groups"/u);
   } finally {
     assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
     rmSync(appRoot, { recursive: true, force: true });

@@ -336,7 +336,7 @@ export async function makeModule(
           target.fields.find((entry) => ["text", "code", "email"].includes(entry.type));
         if (!titleField)
           fail(`Reference target ${target.slug} needs a text, code or email field for its title.`);
-        const trail: Array<{ field: string; table: string; title: string }> = [];
+        const trail: Array<{ field: string; table: string; target: string; title: string }> = [];
         let ancestor = target;
         const ancestry = new Set([target.slug]);
         while (true) {
@@ -351,6 +351,7 @@ export async function makeModule(
           trail.push({
             field: parentField.name,
             table: parent.table ?? parent.slug,
+            target: parent.slug,
             title: parentTitle.name,
           });
           ancestry.add(parent.slug);
