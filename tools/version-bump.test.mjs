@@ -147,7 +147,11 @@ test("bump updates every package, nested app versions, lock ranges, and detects 
     git("add", "."); git("commit", "-qm", "#1 - Initial release");
     put("apps/desktop/migrations/001-add-table.sql", "CREATE TABLE sample (id integer);\n");
     git("add", "."); git("commit", "-qm", "Add migration");
-    const result = bumpNextVersion(root, "Add release summary");
+    const result = bumpNextVersion(root, "Add release summary", {
+      migration: "apps/desktop/migrations/001-add-table.sql",
+      existingData: "Existing rows are unchanged.",
+      points: ["Add the shared release summary."],
+    });
     assert.equal(result.nextVersion, "1.0.2");
     assert.equal(result.reference, "2");
     assert.equal(result.databaseUpdate.hasUpdate, true);
@@ -157,6 +161,7 @@ test("bump updates every package, nested app versions, lock ranges, and detects 
     assert.match(readFileSync(resolve(root, "apps/desktop/src-tauri/Cargo.toml"), "utf8"), /^version = "1\.0\.2"$/mu);
     assert.match(readFileSync(resolve(root, "pnpm-lock.yaml"), "utf8"), /specifier: \^1\.0\.2/u);
     assert.match(readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8"), /Reference: #2[\s\S]*Database update: Yes\./u);
+    assert.match(readFileSync(resolve(root, "assist/documentation/CHANGELOG.md"), "utf8"), /Migration: apps\/desktop\/migrations\/001-add-table\.sql[\s\S]*Existing data: Existing rows are unchanged\.[\s\S]*Add the shared release summary\./u);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
