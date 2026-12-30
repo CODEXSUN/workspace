@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { root } from "./core/paths.ts";
 import { makeMigration } from "./make-migration.ts";
 import { makeModule } from "./make-module.ts";
+import { webRoutes } from "./make-page.ts";
 
 test("new module and later migration stubs keep unfinished migrations as drafts", () => {
   for (const stub of ["migration.stub", "migration-extend.stub", "migration-change.stub"]) {
@@ -82,4 +83,14 @@ test("reference lists keep 500 rows and batch id hydration at 200", async () => 
     assert.equal(dirname(resolve(appRoot)), resolve(join(root, "apps")));
     rmSync(appRoot, { recursive: true, force: true });
   }
+});
+
+test("common Location routes are available in both user and admin desks", async () => {
+  const source = await webRoutes({
+    entities: [
+      { slug: "country", group: "common/location", label: "Country", singular: "Country", desk: "user" },
+    ],
+  } as never);
+  assert.match(source, /item\.desk === desk/u);
+  assert.match(source, /desk === "admin" && item\.group === "common\/location"/u);
 });

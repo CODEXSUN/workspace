@@ -18,7 +18,10 @@ export const generatedEntities: GeneratedEntity[] = [
 ];
 
 /** Entities shown in one desk's menu. */
-export const entitiesForDesk = (desk: GeneratedEntity["desk"]) => generatedEntities.filter((item) => item.desk === desk);
+export const entitiesForDesk = (desk: GeneratedEntity["desk"]) =>
+  generatedEntities.filter(
+    (item) => item.desk === desk || (desk === "admin" && item.group === "common/location"),
+  );
 
 export function resolveGeneratedRoute(path: string, desk: GeneratedEntity["desk"] = "user"): {
   entity: GeneratedEntity;
