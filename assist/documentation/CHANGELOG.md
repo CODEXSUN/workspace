@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.6
+Current version: 2.0.7
 
-Release tag: v-2.0.6
+Release tag: v-2.0.7
 
-Changelog label: v 2.0.6
+Changelog label: v 2.0.7
 
-Reference: #2.0.6
+Reference: #2.0.7
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,21 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.7
+
+### [v 2.0.7] 2026-12-30 7:22 am - Checked releases and safer worktree setup
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.7.
+- Added `pnpm ready` to check the current task report and `pnpm accept` to prepare a versioned release, scan outgoing commits, and confirm a normal push (T580).
+- Worktree setup reuses repository metadata and preserves supported local database values (T582).
+- Worktree cleanup previews leave folders in place, and size reports identify partial scans (T582).
 
 ## v-2.0.6
 
