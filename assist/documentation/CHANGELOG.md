@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.11
+Current version: 2.0.12
 
-Release tag: v-2.0.11
+Release tag: v-2.0.12
 
-Changelog label: v 2.0.11
+Changelog label: v 2.0.12
 
-Reference: #2.0.11
+Reference: #2.0.12
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,19 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.12
+
+### [v 2.0.12] 2026-12-30 4:13 pm - Lock Digiter and sk360 router dependencies
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.12.
+- Locked the Digiter and sk360 router and browser test dependencies (T634).
 
 ## v-2.0.11
 
