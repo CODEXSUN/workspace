@@ -23,8 +23,10 @@ test("QC reads only local port numbers from the app registry", () => {
 });
 
 test("QC requires a test database and parses private test logins without output", () => {
-  const env = parseQcEnv('DB_NAME="core_qc_test"\nUSER_EMAIL=user@example.test\nUSER_PASSWORD="literal#test"\n');
+  const env = parseQcEnv('DB_NAME="core_qc_test"\r\nUSER_EMAIL=user@example.test\r\nUSER_PASSWORD="literal#test"\r\nADMIN_EMAIL=admin@example.test\r\nADMIN_PASSWORD=adminpass\r\n');
   assert.equal(requireTestDatabase(env.get("DB_NAME") ?? ""), "core_qc_test");
   assert.equal(env.get("USER_PASSWORD"), "literal#test");
+  assert.equal(env.get("ADMIN_EMAIL"), "admin@example.test");
+  assert.equal(env.get("ADMIN_PASSWORD"), "adminpass");
   assert.throws(() => requireTestDatabase("core_base_dev"), /end in _test/u);
 });

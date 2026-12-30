@@ -17,20 +17,23 @@
     "recordTextField": "name",
     "fields": [
       { "name": "name", "value": "QC Sample Client {run}" },
-      { "name": "city", "value": "QC Sample City" }
+      { "name": "city", "label": "City", "type": "lookup", "value": "Coimbatore" }
     ],
     "lookup": {
-      "path": "/app/test-assignments/new",
-      "label": "Technician",
-      "query": "user",
-      "selected": "user"
+      "path": "/app/clients/new",
+      "label": "City",
+      "query": "Coimbatore",
+      "selected": "Coimbatore"
     }
   },
   "list": {
-    "path": "/app/clients",
+    "path": "/app/clients?perPage=10",
     "searchSelector": "input[placeholder*='Search' i]",
     "sortLabel": "Name",
-    "nextLabel": "Next page",
+    "nextLabel": "Next",
     "emptyText": "No"
+  },
+  "notNeeded": {
+    "QC06": "The clients list hides pagination until more than 100 records; this disposable test copy has fewer rows, so no second page can be exercised without adding unrelated seed data."
   }
 }

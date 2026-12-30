@@ -16,7 +16,7 @@ type QcConfig = {
     listPath: string;
     role: "user" | "admin";
     apiPath: string;
-    fields: Array<{ name: string; value: string; type?: "text" | "select" | "date" }>;
+    fields: Array<{ name: string; value: string; type?: "text" | "select" | "date" | "lookup"; label?: string }>;
     recordTextField?: string;
     lookup?: { path: string; label: string; query: string; selected: string };
   };
@@ -24,7 +24,7 @@ type QcConfig = {
   notNeeded?: Partial<Record<CheckId, string>>;
 };
 
-const assignment = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/gm;
+const assignment = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=[ \t]*(.*?)[ \t]*\r?$/gm;
 
 export function parseQcEnv(text: string) {
   const values = new Map<string, string>();
@@ -100,12 +100,26 @@ async function fillConfiguredForm(page: Page, form: NonNullable<QcConfig["form"]
   const values = new Map<string, string>();
   for (const field of form.fields) {
     const value = field.value.replaceAll("{run}", suffix);
-    const control = page.locator(`[name="${field.name}"]`).first();
+    const control = field.type === "lookup"
+      ? page.getByRole("combobox", { name: field.label ?? field.name })
+      : page.locator(`[name="${field.name}"]`).first();
     if (field.type === "select") await control.selectOption(value);
-    else await control.fill(value);
+    else if (field.type === "lookup") {
+      await control.click();
+      await control.fill(value);
+      const option = page.getByRole("option", { name: value, exact: true }).first();
+      await option.waitFor({ timeout: 5_000 });
+      await option.click();
+    } else await control.fill(value);
     values.set(field.name, value);
   }
   return values;
+}
+
+function formControl(page: Page, field: NonNullable<QcConfig["form"]>["fields"][number]) {
+  return field.type === "lookup"
+    ? page.getByRole("combobox", { name: field.label ?? field.name })
+    : page.locator(`[name="${field.name}"]`).first();
 }
 
 export async function runQc(root: string, app: string, rawUrl: string) {
@@ -244,23 +258,30 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         await signIn(page, base, config.form.role, env, config.home[config.form.role]);
         await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
         await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
-        const first = config.form.fields[0];
-        const focused = await page.evaluate((name) => (document.activeElement as HTMLInputElement | null)?.name === name, first?.name);
-        let keyboardOk = focused;
-        for (let index = 0; index < config.form.fields.length - 1; index++) {
-          const current = config.form.fields[index];
-          const next = config.form.fields[index + 1];
-          if (!current || !next) continue;
-          await page.locator(`[name="${current.name}"]`).first().press("Enter");
-          keyboardOk &&= await page.evaluate((name) => (document.activeElement as HTMLInputElement | null)?.name === name, next.name);
+        try {
+          const first = config.form.fields[0];
+          const focused = first ? await formControl(page, first).evaluate((control) => control === document.activeElement) : false;
+          let keyboardOk = focused;
+          for (let index = 0; index < config.form.fields.length - 1; index++) {
+            const current = config.form.fields[index];
+            const next = config.form.fields[index + 1];
+            if (!current || !next) continue;
+            await formControl(page, current).press("Enter");
+            keyboardOk &&= await formControl(page, next).evaluate((control) => control === document.activeElement);
+          }
+          const lastField = config.form.fields.at(-1);
+          if (lastField) {
+            await formControl(page, lastField).press("Enter");
+            const saveInForm = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
+            keyboardOk &&= await saveInForm.evaluate((button) => button === document.activeElement).catch(() => false);
+          }
+          result("QC03", keyboardOk ? "Pass" : "Fail", keyboardOk ? "first input focused and Enter advanced through configured fields" : "focus or Enter order did not match configured form fields");
+        } catch (error) {
+          const message = error instanceof Error ? error.message.split("\n")[0] : "keyboard check failed";
+          result("QC03", "Fail", `form focus or Enter check failed: ${message}`);
         }
-        const lastField = config.form.fields.at(-1);
-        if (lastField) {
-          await page.locator(`[name="${lastField.name}"]`).first().press("Enter");
-          const saveInForm = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
-          keyboardOk &&= await saveInForm.evaluate((button) => button === document.activeElement).catch(() => false);
-        }
-        result("QC03", keyboardOk ? "Pass" : "Fail", keyboardOk ? "first input focused and Enter advanced through configured fields" : "focus or Enter order did not match configured form fields");
+        await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
+        await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
         await capture(page, config.form.path);
 
         const suffix = `QC${Date.now().toString(36)}`;
@@ -300,8 +321,9 @@ export async function runQc(root: string, app: string, rawUrl: string) {
         await page.waitForTimeout(350);
         expectedRefusal = false;
         const retained = await Promise.all(config.form.fields.map(async (field) => {
-          const input = page.locator(`[name="${field.name}"]`).first();
-          return await input.inputValue().catch(() => "") === refusedValues.get(field.name);
+          const input = formControl(page, field);
+          const actual = await input.inputValue().catch(async () => await input.innerText().catch(() => ""));
+          return actual.trim().includes(refusedValues.get(field.name) ?? "");
         }));
         const refusedMessage = await page.getByRole("alert").count() + await page.getByRole("status").count() > 0;
         await page.unroute((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
@@ -313,6 +335,7 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           const lookup = config.form.lookup;
           await page.goto(new URL(lookup.path, base).toString(), { waitUntil: "domcontentloaded" });
           const control = page.getByRole("combobox", { name: lookup.label });
+          await control.click();
           await control.fill(lookup.query.replaceAll("{run}", suffix));
           const option = page.getByRole("option", { name: new RegExp(lookup.selected.replaceAll("{run}", suffix), "i") }).first();
           await option.waitFor({ timeout: 5_000 });
@@ -320,7 +343,7 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           result("QC05", "Pass", `typed and selected ${lookup.label} lookup`);
           await capture(page, lookup.path);
         }
-        if (config.list) {
+        if (config.list && !config.notNeeded?.QC06) {
           await page.goto(new URL(config.list.path, base).toString(), { waitUntil: "domcontentloaded" });
           let sorted = false;
           if (config.list.sortLabel) {
@@ -334,7 +357,7 @@ export async function runQc(root: string, app: string, rawUrl: string) {
           let paged = false;
           if (config.list.nextLabel) {
             const next = page.getByRole("button", { name: config.list.nextLabel });
-            if (await next.isEnabled()) {
+            if (await next.count() && await next.isEnabled()) {
               const before = await page.locator("table tbody tr").allInnerTexts();
               await next.click();
               await page.waitForTimeout(200);
