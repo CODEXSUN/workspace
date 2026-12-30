@@ -135,6 +135,38 @@
 
 - Awaiting lead/ara review and merge.
 
+## T690 — Location: yellow only in the shield icon (rework)
+
+### Changes
+
+- Kept the reserved default Location row neutral and applied pale yellow fill with a dark stroke only to its shield icon.
+- Removed Sort Order from all five Location forms and lists. The API and database field remain intact; create still receives the next server-generated number, while edit payloads omit the field to preserve its current value.
+- Set list columns to Name, Code where available, reference by name, Status, and Action (Pincode: Pincode, Area, City, Status, Action). Shared list behavior continues to provide the serial number and action column.
+- Set form fields to Name, Code where available, reference, and Active last (Pincode: Pincode, Area, City, Active). Legacy `sort=sort_order` links are ignored safely; normal Name and Code sorting still use visible columns.
+- Added an integration assertion that editing a Location record without Sort Order preserves the server-assigned value. Kept Core/shared package version at 1.0.6 and updated release #6; no schema migration was added.
+
+### Commit
+
+- Core app: `24ac4b8` — T690: Hide Location sort order from UI.
+- Original shield styling remains in Core app commit `2670937`.
+
+### Checks
+
+- Core typecheck and production build passed. Version check passed for 1.0.6.
+- Shared UI build passed on main `0eea75f`; only existing Lightning CSS at-rule warnings were emitted. Core build passed on the same UI version.
+- Focused shared UI tests passed: `upsert-form-navigation` and `entity-list-paging`, 13 tests total. This covers Enter navigation to Save and controlled hidden-column state.
+- Existing targeted Playwright shield proof passed at desktop and phone sizes, in light and dark themes; screenshots are in `../_keep/core-shield-icon-*.png`.
+- The Core Location API integration test was updated but not run because the only configured app port (5091) was already occupied; no app or database was touched.
+
+### Assumptions
+
+- The shared shield button's accessible name `Default, no actions` is the stable semantic selector for the reserved default row.
+- District and City have no Code field in the Core data contract, so their lists/forms omit Code.
+
+### Open
+
+- T691 changes are still uncommitted in their separate UI worktree and are not on UI main. The required Core build with merged T691 button-hover changes remains pending that merge. No live app or database was changed.
+
 ## Shared generator rework — 30 Dec
 
 ### Changes
