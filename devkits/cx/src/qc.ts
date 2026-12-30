@@ -6,6 +6,7 @@ const CHECKS = ["QC01", "QC02", "QC03", "QC04", "QC05", "QC06", "QC09", "QC10", 
 type CheckId = (typeof CHECKS)[number];
 type CheckStatus = "Pass" | "Fail" | "By eye" | "Not needed";
 type CheckResult = { id: CheckId; status: CheckStatus; proof: string };
+type Qc02Frame = { login: boolean; ready: boolean; loader: boolean };
 type QcConfig = {
   version: string;
   brand: string;
@@ -57,6 +58,33 @@ export function validateQcTarget(raw: string, livePorts: ReadonlySet<number>) {
 export function requireTestDatabase(name: string) {
   if (!/_test$/iu.test(name)) throw new Error("QC write checks require the test copy DB_NAME to end in _test.");
   return name;
+}
+
+export function selectQcChecks(only?: CheckId, notNeeded: Partial<Record<CheckId, string>> = {}) {
+  const selected = only ? [only] : [...CHECKS];
+  return { selected, runnable: selected.filter((id) => !notNeeded[id]) };
+}
+
+export function qc02FramesPass(frames: Qc02Frame[]) {
+  return frames.length > 0 && frames.every((frame) => !frame.login && (frame.ready || frame.loader));
+}
+
+export function qcCoverageResult(id: CheckId, completed: number, expected: number, failures: string[], proof: string): CheckResult {
+  if (failures.length) return { id, status: "Fail", proof: failures.join("; ") };
+  if (completed < expected) return { id, status: "Fail", proof: `check ran ${completed}/${expected} required times; ${proof}` };
+  return { id, status: "Pass", proof };
+}
+
+export function qc11Result(visitedPages: number, expectedPages: number, errors: string[]): CheckResult {
+  if (visitedPages < expectedPages) return { id: "QC11", status: "Fail", proof: `only ${visitedPages}/${expectedPages} configured page(s) were visited; browser health coverage is incomplete.` };
+  if (errors.length) return { id: "QC11", status: "Fail", proof: `${errors.length} browser error(s); see JSON evidence` };
+  return { id: "QC11", status: "Pass", proof: `no console errors, page errors, failed requests, or broken images across ${visitedPages} visited page(s)` };
+}
+
+export function redactQcText(value: string, secrets: Iterable<string>) {
+  let safe = value;
+  for (const secret of [...secrets].filter(Boolean).sort((a, b) => b.length - a.length)) safe = safe.split(secret).join("[redacted]");
+  return safe;
 }
 
 const writableFormControls = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]), textarea, select, [role="combobox"], [role="switch"]';
@@ -184,7 +212,8 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
   const refreshFailures: string[] = [];
   const metadataFailures: string[] = [];
   const layoutFailures: string[] = [];
-  const result = (id: CheckId, status: CheckStatus, proof: string) => results.push({ id, status, proof });
+  const envSecrets = [...env.values()];
+  const result = (id: CheckId, status: CheckStatus, proof: string) => results.push({ id, status, proof: redactQcText(proof, envSecrets) });
   const capture = async (page: Page, path: string, width = 1440) => {
     await page.locator('[data-cx="main-layout"]').waitFor({ state: "visible", timeout: 12_000 });
     await page.waitForLoadState("networkidle", { timeout: 3_000 }).catch(() => undefined);
@@ -202,19 +231,25 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
     for (const source of broken) errors.push(`broken image: ${source}`);
   };
 
-  const selectedChecks = only ? [only] : CHECKS;
+  const { selected: selectedChecks, runnable: runnableChecks } = selectQcChecks(only, config.notNeeded);
   for (const id of selectedChecks) {
     const reason = config.notNeeded?.[id];
     if (reason) result(id, "Not needed", reason);
     else result(id, "By eye", "No automated proof configured yet.");
   }
-  const browser = await chromium.launch({ headless: true });
+  const browser = runnableChecks.length ? await chromium.launch({ headless: true }) : undefined;
+  let visitedPages = 0;
   try {
     const addressErrors: string[] = [];
-    const runAddressChecks = selectedChecks.some((id) => ["QC01", "QC02", "QC09", "QC10"].includes(id));
+    if (runnableChecks.includes("QC01") && !config.pages.length) addressErrors.push("QC01 has no configured page paths to visit.");
+    let completedRoles = 0;
+    let refreshSets = 0;
+    let metadataChecks = 0;
+    let layoutChecks = 0;
+    const runAddressChecks = runnableChecks.some((id) => ["QC01", "QC02", "QC09", "QC10", "QC11"].includes(id));
     if (runAddressChecks) {
     for (const role of ["user", "admin"] as const) {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+      const context = await browser!.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
       page.on("pageerror", () => errors.push(`page error on ${new URL(page.url()).pathname}`));
       page.on("console", (message) => { if (message.type() === "error") errors.push(`console error on ${new URL(page.url()).pathname}`); });
@@ -226,71 +261,111 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
       });
       try {
         await signIn(page, base, role, env, config.home[role]);
-        await page.reload({ waitUntil: "domcontentloaded", timeout: 12_000 });
-        if (new URL(page.url()).pathname !== config.home[role]) throw new Error(`${role} home address changed after refresh.`);
+        if (runnableChecks.includes("QC01")) {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: 12_000 });
+          if (new URL(page.url()).pathname !== config.home[role]) throw new Error(`${role} home address changed after refresh.`);
+        }
         const pages = config.pages.filter((item) => item.role === role);
-        for (const item of pages) {
-          await page.goto(new URL(item.path, base).toString(), { waitUntil: "domcontentloaded", timeout: 12_000 });
-          if (new URL(page.url()).pathname !== item.path) throw new Error(`${item.path} redirected to ${new URL(page.url()).pathname}.`);
-          await capture(page, item.path);
+        if (runnableChecks.includes("QC01")) {
+          for (const item of pages) {
+            await page.goto(new URL(item.path, base).toString(), { waitUntil: "domcontentloaded", timeout: 12_000 });
+            if (new URL(page.url()).pathname !== item.path) throw new Error(`${item.path} redirected to ${new URL(page.url()).pathname}.`);
+            await capture(page, item.path);
+          }
+          const home = config.home[role];
+          const navigationPage = pages.find((item) => item.path !== home);
+          if (navigationPage) {
+            await page.goto(new URL(home, base).toString(), { waitUntil: "domcontentloaded" });
+            await page.goto(new URL(navigationPage.path, base).toString(), { waitUntil: "domcontentloaded" });
+            await page.goBack({ waitUntil: "domcontentloaded" });
+            const returnedPath = new URL(page.url()).pathname;
+            if (returnedPath !== home) throw new Error(`${role} Back landed on ${returnedPath}, expected ${home}.`);
+          }
         }
-        const home = config.home[role];
-        const navigationPage = pages.find((item) => item.path !== home);
-        if (navigationPage) {
-          await page.goto(new URL(home, base).toString(), { waitUntil: "domcontentloaded" });
-          await page.goto(new URL(navigationPage.path, base).toString(), { waitUntil: "domcontentloaded" });
-          await page.goBack({ waitUntil: "domcontentloaded" });
-          const returnedPath = new URL(page.url()).pathname;
-          if (returnedPath !== home) throw new Error(`${role} Back landed on ${returnedPath}, expected ${home}.`);
-        }
-        if (role === "admin" && !config.notNeeded?.QC02) {
+        if (role === "admin" && runnableChecks.includes("QC02")) {
           await page.addInitScript(() => {
-            const frames: string[] = [];
+            const frames: Qc02Frame[] = [];
             const started = performance.now();
+            const visible = (selector: string) => {
+              const element = document.querySelector(selector);
+              if (!element) return false;
+              const style = getComputedStyle(element);
+              return element.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
+            };
             const sample = () => {
-              frames.push(`${Boolean(document.querySelector('[data-cx="login-page"]'))}|${Boolean(document.querySelector('[data-cx="main-layout"]') && !document.querySelector('[data-cx="overview-top"]'))}`);
+              frames.push({
+                login: visible('[data-cx="login-page"]'),
+                ready: visible('[data-cx="main-layout"]') && visible('[data-cx="overview-top"]'),
+                loader: visible('[data-cx="loading"], [role="progressbar"], [aria-busy="true"]'),
+              });
               if (performance.now() - started < 500) requestAnimationFrame(sample);
               else sessionStorage.setItem("__cxQcFrames", JSON.stringify(frames));
             };
             requestAnimationFrame(sample);
           });
-          const frameChecks: string[][] = [];
           for (let reload = 0; reload < 10; reload++) {
             await page.evaluate(() => sessionStorage.removeItem("__cxQcFrames"));
             await page.reload({ waitUntil: "domcontentloaded", timeout: 12_000 });
             await page.locator('[data-cx="overview-top"]').waitFor({ timeout: 12_000 });
             await page.waitForFunction(() => sessionStorage.getItem("__cxQcFrames") !== null, { timeout: 2_000 });
-            frameChecks.push(await page.evaluate(() => JSON.parse(sessionStorage.getItem("__cxQcFrames") ?? "[]") as string[]));
+            const frames = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__cxQcFrames") ?? "[]") as Qc02Frame[]);
+            refreshSets++;
+            if (!qc02FramesPass(frames)) refreshFailures.push(`admin refresh ${reload + 1} showed a sign-in form, empty shell, or unready page`);
           }
-          const stable = frameChecks.every((frames) => frames.length > 0 && frames.every((frame) => frame === "false|false"));
-          if (!stable) refreshFailures.push(`${role} refresh showed a sign-in form or empty shell`);
         }
-        for (const item of pages) {
-          await page.goto(new URL(item.path, base).toString(), { waitUntil: "domcontentloaded" });
-          const title = await page.title();
-          const favicon = await page.locator('link[rel~="icon"]').count();
-          if (!title.toLowerCase().includes(config.brand.toLowerCase()) || !favicon)
-            metadataFailures.push(`title or app icon missing on ${item.path}`);
-          await capture(page, item.path, 1440);
-          const wideOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-          if (wideOverflow) layoutFailures.push(`horizontal overflow at 1440px on ${item.path}`);
-          await capture(page, item.path, 375);
-          const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
-          if (overflow) layoutFailures.push(`horizontal overflow at 375px on ${item.path}`);
+        if (runnableChecks.some((id) => ["QC09", "QC10", "QC11"].includes(id))) {
+          for (const item of pages) {
+            await page.goto(new URL(item.path, base).toString(), { waitUntil: "domcontentloaded" });
+            if (runnableChecks.includes("QC09")) {
+              const title = await page.title();
+              const favicon = await page.locator('link[rel~="icon"]').count();
+              if (!title.toLowerCase().includes(config.brand.toLowerCase()) || !favicon)
+                metadataFailures.push(`title or app icon missing on ${item.path}`);
+              metadataChecks++;
+              if (!runnableChecks.includes("QC10") && !runnableChecks.includes("QC11")) await capture(page, item.path);
+            }
+            if (runnableChecks.includes("QC10")) {
+              await capture(page, item.path, 1440);
+              const wideOverflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+              if (wideOverflow) layoutFailures.push(`horizontal overflow at 1440px on ${item.path}`);
+              layoutChecks++;
+              await capture(page, item.path, 375);
+              const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+              if (overflow) layoutFailures.push(`horizontal overflow at 375px on ${item.path}`);
+              layoutChecks++;
+              visitedPages++;
+            } else if (runnableChecks.includes("QC11")) {
+              await capture(page, item.path);
+              visitedPages++;
+            }
+          }
         }
+        completedRoles++;
       } catch (error) {
         const message = error instanceof Error ? error.message : "browser check failed";
         addressErrors.push(`${role}: ${message}`);
       } finally { await context.close(); }
     }
     }
-    if (selectedChecks.includes("QC01")) result("QC01", addressErrors.length ? "Fail" : "Pass", addressErrors.length ? addressErrors.join("; ") : "user/admin routes, direct addresses and Back stayed on their paths");
-    if (selectedChecks.includes("QC02") && !config.notNeeded?.QC02) result("QC02", refreshFailures.length ? "Fail" : "Pass", refreshFailures.length ? refreshFailures.join("; ") : "10 refreshes showed no sign-in form or empty shell frames");
-    if (selectedChecks.includes("QC09") && !config.notNeeded?.QC09) result("QC09", metadataFailures.length ? "Fail" : "Pass", metadataFailures.length ? metadataFailures.join("; ") : `brand title and icon checked on ${config.pages.length} configured pages`);
-    if (selectedChecks.includes("QC10") && !config.notNeeded?.QC10) result("QC10", layoutFailures.length ? "Fail" : "Pass", layoutFailures.length ? layoutFailures.join("; ") : "configured pages fit at 1440px and 375px");
+    if (runnableChecks.includes("QC01")) {
+      const check = qcCoverageResult("QC01", completedRoles, 2, addressErrors, "user/admin routes, direct addresses and Back stayed on their paths");
+      result(check.id, check.status, check.proof);
+    }
+    if (runnableChecks.includes("QC02")) {
+      const check = qcCoverageResult("QC02", refreshSets, 10, refreshFailures, "10 refreshes showed a visible app or allowed loader without sign-in flashes or empty shells");
+      result(check.id, check.status, check.proof);
+    }
+    if (runnableChecks.includes("QC09")) {
+      const check = qcCoverageResult("QC09", metadataChecks, Math.max(1, config.pages.length), metadataFailures, `brand title and icon checked on ${config.pages.length} configured pages`);
+      result(check.id, check.status, check.proof);
+    }
+    if (runnableChecks.includes("QC10")) {
+      const check = qcCoverageResult("QC10", layoutChecks, Math.max(2, config.pages.length * 2), layoutFailures, "configured pages fit at 1440px and 375px");
+      result(check.id, check.status, check.proof);
+    }
 
-    if (config.form && selectedChecks.some((id) => ["QC03", "QC04", "QC05", "QC06"].includes(id))) {
-      const context = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+    if (config.form && runnableChecks.some((id) => ["QC03", "QC04", "QC05", "QC06"].includes(id))) {
+      const context = await browser!.newContext({ viewport: { width: 1440, height: 960 } });
       const page = await context.newPage();
       try {
         let expectedRefusal = false;
@@ -303,10 +378,10 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
             errors.push(`HTTP ${response.status()} ${path}`);
         });
         await signIn(page, base, config.form.role, env, config.home[config.form.role]);
-        await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
-        await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
-        if (selectedChecks.includes("QC03")) {
+        if (runnableChecks.includes("QC03")) {
           try {
+            await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
+            await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
             const keyboard = await checkFormKeyboard(page);
             result("QC03", keyboard.pass ? "Pass" : "Fail", keyboard.proof);
             await capture(page, config.form.path);
@@ -315,75 +390,86 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
             result("QC03", "Fail", `form focus or Enter check failed: ${message}`);
           }
         }
-        if (selectedChecks.some((id) => ["QC04", "QC05", "QC06"].includes(id))) {
-        await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
-        await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
-        await capture(page, config.form.path);
-
         const suffix = `QC${Date.now().toString(36)}`;
-        const values = await fillConfiguredForm(page, config.form, suffix);
-        let writes = 0;
-        const createPath = new URL(config.form.apiPath, base).pathname;
-        const countCreate = (request: import("playwright").Request) => {
-          if (request.method() === "POST" && new URL(request.url()).pathname === createPath) writes += 1;
-        };
-        page.on("request", countCreate);
-        const save = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
-        await Promise.allSettled([save.click(), save.click()]);
-        await page.waitForTimeout(500);
-        const successMessage = await page.getByText(/saved|created/iu).count();
-        let rowCount = 0;
-        const recordValue = values.get(config.form.recordTextField ?? config.form.fields.at(-1)?.name ?? "") ?? "";
-        if (config.form.listPath && recordValue) {
-          await page.goto(new URL(config.form.listPath, base).toString(), { waitUntil: "domcontentloaded" });
-          const search = page.locator(config.list?.searchSelector ?? 'input[placeholder*="Search" i]').first();
-          await search.fill(recordValue);
-          await page.waitForTimeout(250);
-          rowCount = await page.locator("table tbody tr").filter({ hasText: recordValue }).count();
+        if (runnableChecks.includes("QC04")) {
+          try {
+            await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
+            await page.locator('[data-cx="upsert-form"]').waitFor({ timeout: 12_000 });
+            await capture(page, config.form.path);
+            const values = await fillConfiguredForm(page, config.form, suffix);
+            let writes = 0;
+            const createPath = new URL(config.form.apiPath, base).pathname;
+            const countCreate = (request: import("playwright").Request) => {
+              if (request.method() === "POST" && new URL(request.url()).pathname === createPath) writes += 1;
+            };
+            page.on("request", countCreate);
+            const save = page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u });
+            await Promise.allSettled([save.click(), save.click()]);
+            await page.waitForTimeout(500);
+            const successMessage = await page.getByText(/saved|created/iu).count();
+            let rowCount = 0;
+            const recordValue = values.get(config.form.recordTextField ?? config.form.fields.at(-1)?.name ?? "") ?? "";
+            if (config.form.listPath && recordValue) {
+              await page.goto(new URL(config.form.listPath, base).toString(), { waitUntil: "domcontentloaded" });
+              const search = page.locator(config.list?.searchSelector ?? 'input[placeholder*="Search" i]').first();
+              await search.fill(recordValue);
+              await page.waitForTimeout(250);
+              rowCount = await page.locator("table tbody tr").filter({ hasText: recordValue }).count();
+            }
+            const doubleSaveWrites = writes;
+            let expectedFailure = false;
+            const failCreate = async (route: import("playwright").Route) => {
+              if (route.request().method() === "POST" && new URL(route.request().url()).pathname === createPath) {
+                expectedFailure = true;
+                await route.fulfill({ status: 500, contentType: "application/json", body: '{"message":"QC simulated refusal"}' });
+              } else await route.continue();
+            };
+            await page.route((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
+            await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
+            const refusedValues = await fillConfiguredForm(page, config.form, `${suffix}FAIL`);
+            expectedRefusal = true;
+            await page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u }).click();
+            await page.waitForTimeout(350);
+            expectedRefusal = false;
+            const retained = await Promise.all(config.form.fields.map(async (field) => {
+              const input = formControl(page, field);
+              const actual = await input.inputValue().catch(async () => await input.innerText().catch(() => ""));
+              return actual.trim().includes(refusedValues.get(field.name) ?? "");
+            }));
+            const refusedMessage = await page.getByRole("alert").count() + await page.getByRole("status").count() > 0;
+            await page.unroute((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
+            page.off("request", countCreate);
+            const writePass = doubleSaveWrites === 1 && rowCount === 1 && successMessage > 0 && expectedFailure && refusedMessage && retained.every(Boolean);
+            result("QC04", writePass ? "Pass" : "Fail", `double-save requests=${doubleSaveWrites}, matching records=${rowCount}, success message=${successMessage > 0}, refused message=${refusedMessage}, values retained=${retained.every(Boolean)}; DB suffix verified`);
+          } catch (error) {
+            result("QC04", "Fail", error instanceof Error ? error.message : "write check failed");
+          }
         }
-        const doubleSaveWrites = writes;
-        let expectedFailure = false;
-        const failCreate = async (route: import("playwright").Route) => {
-          if (route.request().method() === "POST" && new URL(route.request().url()).pathname === createPath) {
-            expectedFailure = true;
-            await route.fulfill({ status: 500, contentType: "application/json", body: '{"message":"QC simulated refusal"}' });
-          } else await route.continue();
-        };
-        await page.route((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
-        await page.goto(new URL(config.form.path, base).toString(), { waitUntil: "domcontentloaded" });
-        const refusedValues = await fillConfiguredForm(page, config.form, `${suffix}FAIL`);
-        expectedRefusal = true;
-        await page.locator('[data-cx="upsert-form"]').getByRole("button", { name: /^Save/u }).click();
-        await page.waitForTimeout(350);
-        expectedRefusal = false;
-        const retained = await Promise.all(config.form.fields.map(async (field) => {
-          const input = formControl(page, field);
-          const actual = await input.inputValue().catch(async () => await input.innerText().catch(() => ""));
-          return actual.trim().includes(refusedValues.get(field.name) ?? "");
-        }));
-        const refusedMessage = await page.getByRole("alert").count() + await page.getByRole("status").count() > 0;
-        await page.unroute((url) => url.origin === base.origin && url.pathname === createPath, failCreate);
-        page.off("request", countCreate);
-        const writePass = doubleSaveWrites === 1 && rowCount === 1 && successMessage > 0 && expectedFailure && refusedMessage && retained.every(Boolean);
-        result("QC04", writePass ? "Pass" : "Fail", `double-save requests=${doubleSaveWrites}, matching records=${rowCount}, success message=${successMessage > 0}, refused message=${refusedMessage}, values retained=${retained.every(Boolean)}; DB suffix verified`);
-
-        if (config.form.lookup) {
-          const lookup = config.form.lookup;
-          await page.goto(new URL(lookup.path, base).toString(), { waitUntil: "domcontentloaded" });
-          const control = page.getByRole("combobox", { name: lookup.label });
-          await control.click();
-          await control.fill(lookup.query.replaceAll("{run}", suffix));
-          const option = page.getByRole("option", { name: new RegExp(lookup.selected.replaceAll("{run}", suffix), "i") }).first();
-          await option.waitFor({ timeout: 5_000 });
-          await option.click();
-          result("QC05", "Pass", `typed and selected ${lookup.label} lookup`);
-          await capture(page, lookup.path);
+        if (runnableChecks.includes("QC05")) {
+          try {
+            if (!config.form.lookup) throw new Error("QC05 has no lookup configured for this form.");
+            const lookup = config.form.lookup;
+            await page.goto(new URL(lookup.path, base).toString(), { waitUntil: "domcontentloaded" });
+            const control = page.getByRole("combobox", { name: lookup.label });
+            await control.click();
+            await control.fill(lookup.query.replaceAll("{run}", suffix));
+            const option = page.getByRole("option", { name: new RegExp(lookup.selected.replaceAll("{run}", suffix), "i") }).first();
+            await option.waitFor({ timeout: 5_000 });
+            await option.click();
+            result("QC05", "Pass", `typed and selected ${lookup.label} lookup`);
+            await capture(page, lookup.path);
+          } catch (error) {
+            result("QC05", "Fail", error instanceof Error ? error.message : "lookup check failed");
+          }
         }
-        if (config.list && !config.notNeeded?.QC06) {
-          await page.goto(new URL(config.list.path, base).toString(), { waitUntil: "domcontentloaded" });
+        if (runnableChecks.includes("QC06")) {
+          try {
+            if (!config.list || config.notNeeded?.QC06) throw new Error("QC06 has no runnable list configuration.");
+            const list = config.list;
+          await page.goto(new URL(list.path, base).toString(), { waitUntil: "domcontentloaded" });
           let sorted = false;
-          if (config.list.sortLabel) {
-            const sort = page.getByRole("button", { name: config.list.sortLabel });
+          if (list.sortLabel) {
+            const sort = page.getByRole("button", { name: list.sortLabel });
             const header = sort.locator("xpath=ancestor::th[1]");
             const before = await header.getAttribute("aria-sort");
             await sort.click();
@@ -391,8 +477,8 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
             sorted = Boolean(after && after !== before);
           }
           let paged = false;
-          if (config.list.nextLabel) {
-            const next = page.getByRole("button", { name: config.list.nextLabel });
+          if (list.nextLabel) {
+            const next = page.getByRole("button", { name: list.nextLabel });
             if (await next.count() && await next.isEnabled()) {
               const before = await page.locator("table tbody tr").allInnerTexts();
               await next.click();
@@ -401,30 +487,38 @@ export async function runQc(root: string, app: string, rawUrl: string, only?: Ch
               paged = JSON.stringify(before) !== JSON.stringify(after);
             }
           }
-          const search = page.locator(config.list.searchSelector).first();
+          const search = page.locator(list.searchSelector).first();
           await search.fill(`no-match-${suffix}`);
           await page.waitForTimeout(300);
           const body = await page.locator("body").innerText();
-          if (!body.toLowerCase().includes((config.list.emptyText ?? "no ").toLowerCase()) || !sorted || !paged)
+          if (!body.toLowerCase().includes((list.emptyText ?? "no ").toLowerCase()) || !sorted || !paged)
             throw new Error("filtered list did not show its configured empty state");
           result("QC06", "Pass", "ordering changed, next page changed rows, and search showed the empty-state message");
-          await capture(page, config.list.path);
-        }
+          await capture(page, list.path);
+          } catch (error) {
+            result("QC06", "Fail", error instanceof Error ? error.message : "list check failed");
+          }
         }
 
       } catch (error) {
         const message = error instanceof Error ? error.message : "form check failed";
         for (const id of ["QC03", "QC04", "QC05", "QC06"] as const)
-          if ([...results].reverse().find((item) => item.id === id)?.status === "By eye") result(id, "Fail", message);
+          if (runnableChecks.includes(id) && [...results].reverse().find((item) => item.id === id)?.status === "By eye") result(id, "Fail", message);
       } finally { await context.close(); }
     }
-  } finally { await browser.close(); }
+  } finally { await browser?.close(); }
 
-  if (selectedChecks.includes("QC11") && errors.length && !config.notNeeded?.QC11) result("QC11", "Fail", `${errors.length} browser error(s); see JSON evidence`);
-  else if (selectedChecks.includes("QC11") && !config.notNeeded?.QC11) result("QC11", "Pass", "no console errors, page errors, failed requests, or broken images observed");
+  if (runnableChecks.includes("QC11")) {
+    const check = qc11Result(visitedPages, Math.max(1, config.pages.length), errors);
+    result(check.id, check.status, check.proof);
+  }
+  for (const id of runnableChecks) {
+    if ([...results].reverse().find((item) => item.id === id)?.status === "By eye")
+      result(id, "Fail", "check did not execute; required page or form work was not reached");
+  }
   const latest = new Map<CheckId, CheckResult>();
   for (const item of results) latest.set(item.id, item);
-  const report = { app, version: config.version, target: base.origin, databaseTestSuffix: true, checks: [...latest.values()], screenshots, errors };
+  const report = { app, version: config.version, target: base.origin, databaseTestSuffix: true, checks: [...latest.values()], screenshots, errors: errors.map((error) => redactQcText(error, envSecrets)) };
   writeFileSync(join(outputDir, "result.json"), `${JSON.stringify(report, null, 2)}\n`);
   for (const item of report.checks) console.log(`${item.id} ${item.status}: ${item.proof}`);
   console.log(`QC evidence: ${outputDir}`);
