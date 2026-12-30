@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.9
+Current version: 2.0.10
 
-Release tag: v-2.0.9
+Release tag: v-2.0.10
 
-Changelog label: v 2.0.9
+Changelog label: v 2.0.10
 
-Reference: #2.0.9
+Reference: #2.0.10
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,19 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.10
+
+### [v 2.0.10] 2026-12-30 1:27 pm - Lock Core workspace dependencies
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.10.
+- Added Core and Core Shared lockfile importers for reproducible installs (T634).
 
 ## v-2.0.9
 
