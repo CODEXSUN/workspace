@@ -9,6 +9,10 @@ import { registerModules } from "./context.ts";
 import { fileMigrations } from "./files/migrations.ts";
 import { firmMigrations } from "./firms/migrations.ts";
 import { registerFirmRoutes } from "./firms/routes.ts";
+import { changelogMigrations } from "./modules/changelog/migrations.ts";
+import { loadApprovedChangelogEntries } from "./modules/changelog/loader.ts";
+import { registerChangelogRoutes } from "./modules/changelog/routes.ts";
+import type { ChangelogEntryInput } from "./modules/changelog/types.ts";
 import { rbacMigrations } from "./rbac/migrations.ts";
 import { sequenceMigrations } from "./sequences/migrations.ts";
 
@@ -21,6 +25,9 @@ export { firmScopeMigrations } from "./firms/migrations.ts";
 export { registerFirmRoutes } from "./firms/routes.ts";
 export { permissionsOf, syncPermissions } from "./rbac/rbac.ts";
 export { applyReferenceData } from "./reference.ts";
+export { loadApprovedChangelogEntries } from "./modules/changelog/loader.ts";
+export { registerChangelogRoutes } from "./modules/changelog/routes.ts";
+export type { ChangelogEntryInput, ChangelogViewEntry, ChangelogViewItem } from "./modules/changelog/types.ts";
 
 /** All platform migrations (users, sessions, roles, permissions, activity), run before the app's own. */
 export const platformMigrations = {
@@ -30,7 +37,10 @@ export const platformMigrations = {
   ...sequenceMigrations,
   ...fileMigrations,
   ...firmMigrations,
+  ...changelogMigrations,
 };
+
+export type PlatformOptions = { changelogEntries?: readonly ChangelogEntryInput[] };
 
 /**
  * Sign-in API, desk users from .env, then every module (routes + permissions) and the activity API.
@@ -40,6 +50,7 @@ export async function registerPlatform(
   app: FastifyInstance,
   db: Database,
   modules: ModuleDefinition<never>[] = [],
+  options: PlatformOptions = {},
 ): Promise<void> {
   const firmsEnabled = modules.some((module) => module.firmScoped);
   await registerFileMultipart(app);
@@ -47,6 +58,8 @@ export async function registerPlatform(
     secure: process.env.NODE_ENV === "production",
     firmsEnabled,
   });
+  registerChangelogRoutes(app, db);
+  await loadApprovedChangelogEntries(db, options.changelogEntries ?? []);
   if (firmsEnabled) registerFirmRoutes(app, db);
   const created = await seedDeskUsers(db);
   if (created.length) app.log.info(`platform: created desk users ${created.join(", ")}`);
