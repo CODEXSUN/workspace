@@ -14,9 +14,10 @@ import {
   createServerAuthClient,
   deskPathForRole,
   GlobalLoader,
+  safeDeskReturnTo,
   useAuth,
 } from "@codexsun/ui/web";
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { brand } from "./brand.ts";
 import { adminDesk } from "./desks/admin/menu.ts";
 import { saDesk } from "./desks/sa/menu.ts";
@@ -75,17 +76,28 @@ export function App() {
 
 function AppRoute() {
   const location = useLocation();
-  const { status, user } = useAuth();
+  const { status, user, sessionChanged, acknowledgeSessionChange } = useAuth();
   const path = location.pathname;
+  const ownDesk = deskPathForRole(user?.role);
+
+  useEffect(() => {
+    if (!sessionChanged) return;
+    queryClient.clear();
+    if (user && path === ownDesk) acknowledgeSessionChange();
+  }, [sessionChanged, user, path, ownDesk, acknowledgeSessionChange]);
 
   // Do not mount a public login, a desk shell, or a role-specific page until /me confirms the session.
   if (status === "loading") return <GlobalLoader />;
+  if (sessionChanged && user) {
+    return path === ownDesk ? <GlobalLoader /> : <Navigate to={ownDesk as never} replace />;
+  }
 
   if (path === "/login") {
     if (user) {
-      const returnTo = safeReturnTo(
+      const returnTo = safeDeskReturnTo(
         typeof location.search.returnTo === "string" ? location.search.returnTo : "",
         user.role,
+        window.location.origin,
       );
       return <Navigate to={(returnTo ?? deskPathForRole(user.role)) as never} replace />;
     }
@@ -124,19 +136,4 @@ function canOpenDesk(role: string | undefined, path: string) {
   const target = deskOrder.indexOf(path as (typeof deskOrder)[number]);
   const home = deskOrder.indexOf(deskPathForRole(role));
   return target >= 0 && target <= home;
-}
-
-function safeReturnTo(value: string, role: string | undefined) {
-  if (!value.startsWith("/") || value.startsWith("//")) return null;
-  try {
-    const url = new URL(value, window.location.origin);
-    if (url.origin !== window.location.origin) return null;
-    if (!printPath.test(url.pathname)) {
-      const target = deskPath.exec(url.pathname)?.[1];
-      if (!target || !canOpenDesk(role, `/${target}`)) return null;
-    }
-    return `${url.pathname}${url.search}${url.hash}`;
-  } catch {
-    return null;
-  }
 }
