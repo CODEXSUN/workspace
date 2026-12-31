@@ -14,11 +14,11 @@
 
 ## Checks
 
-- Point 1: Browser checks passed at 1440×900 and 375×812 in light and dark themes with 12-second stylesheet delays. First contentful paint measured 64–100 ms; screenshots: `artifacts/T727/loader-*`, `signin-*`, and `side-menu-*`.
-- Point 2: Browser checks passed for stylesheet and JavaScript failures, the 20-second plain HTML error, and retry. Evidence: `artifacts/T727/failure-css-375.png` and `failure-js-375.png`.
-- Point 3: `packages/framework/src/http/app.test.ts` passed; it verifies startup snapshots and `no-cache`/immutable headers for HTML, CSS, and JS. No live service on port 5130 was used.
-- Point 4: The prior transform existed only in app-specific configs, not a shared package. Added `packages/ui/src/start-page.ts` and wired the shared plugin in both the sk360 app and generated app template.
-- Point 5: The five existing logo assets now use bold SK marks and a square `0 0 128 128` viewBox, used for light, dark, sign-in, side menu, loader, and browser tab. Evidence: `artifacts/T727/tab-icon-*` plus login, loader, and menu screenshots.
+- Point 1: test `first-paint.browser.mjs` passed with 12-second stylesheet delays at 1440×900 and 375×812 in light and dark themes; FCP was 64–100 ms. file `apps/sk360/web/tests/first-paint.browser.mjs`; picture `artifacts/T727/loader-1440-light.png`, `loader-375-dark.png`, `signin-1440-light.png`, `side-menu-375-dark.png`.
+- Point 2: test `first-paint.browser.mjs` passed stylesheet and JavaScript failure, 20-second plain HTML error, and retry cases. file `apps/sk360/web/tests/first-paint.browser.mjs`; picture `artifacts/T727/failure-css-375.png`, `artifacts/T727/failure-js-375.png`.
+- Point 3: test `createApp serves startup HTML and entry assets from its startup snapshot` passed, verifying startup snapshots and `no-cache`/immutable headers for HTML, CSS, and JS. file `packages/framework/src/http/app.test.ts`. No live service on port 5130 was used.
+- Point 4: The prior transform existed only in app-specific configs, not a shared package. Added and wired the shared plugin. file `packages/ui/src/start-page.ts`; file `devkits/cx/templates/app/web/vite.config.ts`; file `apps/sk360/web/vite.config.ts`.
+- Point 5: The five existing logo assets now use bold SK marks and a square `0 0 128 128` viewBox, used for light, dark, sign-in, side menu, loader, and browser tab. file `apps/sk360/web/src/public/logo/name.svg`; picture `artifacts/T727/tab-icon-375-dark.png`, `artifacts/T727/signin-1440-light.png`, `artifacts/T727/loader-1440-light.png`, `artifacts/T727/side-menu-375-dark.png`.
 - Passed UI typecheck, targeted UI tests (3/3), and UI build; framework typecheck and startup asset test; sk360 check, typecheck, tests (3/3), and production build. Browser failure/slow-loading suite passed before final screenshot refresh; screenshot refresh and script syntax check also passed.
 - Full server startup with a dedicated `_test` database was blocked because the configured MariaDB server requests unsupported `auth_gssapi_client` authentication. Browser tests used Vite preview on spare port 20317 with synthetic API data.
 
