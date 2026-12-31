@@ -12,6 +12,8 @@ test("column helpers give name and SQL type", () => {
     "status",
     "varchar(32)",
   ]);
+  assert.deepEqual(column.timestamp("planned_for", true).slice(0, 2), ["planned_for", "timestamp"]);
+  assert.equal(column.timestamp("posted_at", true)[2], undefined);
   assert.deepEqual(column.password().slice(0, 2), ["password_hash", "varchar(255)"]);
   assert.deepEqual(column.reference("customer_uuid").slice(0, 2), ["customer_uuid", "char(8)"]);
   assert.equal(column.email("email", true, true)[2], undefined);
@@ -47,6 +49,7 @@ test("every column type is accepted by the database builder", () => {
     column.phone(),
     column.number("n"),
     column.date("d"),
+    column.timestamp("t", true),
     column.longText("l"),
     column.select("s", ["x"]),
     column.password(),

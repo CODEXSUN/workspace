@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.15
+Current version: 2.0.16
 
-Release tag: v-2.0.15
+Release tag: v-2.0.16
 
-Changelog label: v 2.0.15
+Changelog label: v 2.0.16
 
-Reference: #2.0.15
+Reference: #2.0.16
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,18 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.16
+
+### [v 2.0.16] 2026-12-31 4:45 pm - Date and time field
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Contracts have field.dateTime (exact UTC date and time); the framework has column.timestamp for new tables and columns.
 
 ## v-2.0.15
 
