@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { template, writePlan } from "./core/files.ts";
 import { root } from "./core/paths.ts";
 import { assertListGenerationCompatible } from "./list-generation-compat.ts";
+import { menuIconNames } from "./menu-icons.ts";
 import { fail, pascal, slug, title } from "./core/text.ts";
 import type { AppConfig, EntityConfig } from "./core/types.ts";
 import { fieldConfig, fieldValue, parseFields } from "./fields.ts";
@@ -89,6 +90,7 @@ export async function makePage(
 /** web/src/generated/routes.tsx: every page (sample data) and module (real API) in the user desk menu. */
 export async function webRoutes(config: AppConfig) {
   const visible = config.entities.filter((item) => !item.lineOf);
+  const icons = menuIconNames(visible.map((item) => item.slug));
   const imports = visible
     .flatMap((item) => {
       const component = pascal(item.slug);
@@ -100,11 +102,16 @@ export async function webRoutes(config: AppConfig) {
       ];
     })
     .join("\n");
+  const iconImports = `import { ${[...new Set(Object.values(icons))].join(", ")} } from "lucide-react";`;
   const entries = visible
     .map(
       (item) =>
-        `  { slug: ${JSON.stringify(item.slug)}, ${item.group ? `group: ${JSON.stringify(item.group)}, ` : ""}label: ${JSON.stringify(item.label)}, singular: ${JSON.stringify(item.singular)}, desk: ${JSON.stringify(item.desk ?? "user")}, ListPage: ${pascal(item.slug)}ListPage, FormPage: ${pascal(item.slug)}FormPage },`,
+        `  { slug: ${JSON.stringify(item.slug)}, ${item.group ? `group: ${JSON.stringify(item.group)}, ` : ""}label: ${JSON.stringify(item.label)}, singular: ${JSON.stringify(item.singular)}, desk: ${JSON.stringify(item.desk ?? "user")}, icon: ${icons[item.slug]}, ListPage: ${pascal(item.slug)}ListPage, FormPage: ${pascal(item.slug)}FormPage },`,
     )
     .join("\n");
-  return template("page/routes.tsx", { ENTITY_IMPORTS: imports, ENTITY_ENTRIES: entries });
+  return template("page/routes.tsx", {
+    ENTITY_IMPORTS: imports,
+    ICON_IMPORTS: iconImports,
+    ENTITY_ENTRIES: entries,
+  });
 }

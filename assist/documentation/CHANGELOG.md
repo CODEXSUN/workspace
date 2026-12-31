@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.13
+Current version: 2.0.14
 
-Release tag: v-2.0.13
+Release tag: v-2.0.14
 
-Changelog label: v 2.0.13
+Changelog label: v 2.0.14
 
-Reference: #2.0.13
+Reference: #2.0.14
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,20 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.14
+
+### [v 2.0.14] 2026-12-31 8:04 am - Location server paging and generated menu icons
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.14.
+- Apply Location column filters and numeric sorting on the server, with consistent reserved-default ordering and stable paging ties (T714).
+- Generate unique Location and other page icons instead of reusing the same menu icon.
 
 ## v-2.0.13
 
