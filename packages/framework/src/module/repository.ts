@@ -215,7 +215,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
       total: number;
     }>;
     let itemsQuery = rows.selectAll();
-    if (query.reserved_default && page === 1 && query.active !== "inactive")
+    if (query.reserved_default && query.active !== "inactive")
       itemsQuery = itemsQuery.orderBy(
         sql`CASE WHEN uuid = 'default1' THEN 0 ELSE 1 END`,
         "asc",
@@ -234,6 +234,7 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
         direction,
       );
     else itemsQuery = itemsQuery.orderBy(sort, direction);
+    if (sort !== "id") itemsQuery = itemsQuery.orderBy("id", "asc");
     const items = await itemsQuery
       .limit(perPage)
       .offset((page - 1) * perPage)
