@@ -7,6 +7,8 @@ packages:
   - apps/*/shared
   # logicx-app is the logicx team's Frappe app with its own npm install; keep it out of ours
   - "!apps/logicx-app"
+  # cxapp is the old app with its own npm install; pnpm must not touch it
+  - "!apps/cxapp"
   - devkits/*
   - devkits/*/shared
 allowBuilds:
