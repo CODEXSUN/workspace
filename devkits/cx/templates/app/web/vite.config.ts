@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { themeInitScript } from "@codexsun/ui/theme-init";
+import { startPagePlugin } from "@codexsun/ui/start-page";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
@@ -20,7 +21,7 @@ export default defineConfig(({ mode }) => {
   const port = Number(loadEnv(mode, fileURLToPath(new URL("..", import.meta.url)), "").PORT || {{PORT}});
   return {
     root,
-    plugins: [react(), tailwindcss(), themeBeforePaint()],
+    plugins: [react(), tailwindcss(), themeBeforePaint(), startPagePlugin()],
     // Logos and favicon live in web/src/public/logo/ and are served at /logo/...
     publicDir: "src/public",
     // App version (from package.json) for the status bar.
