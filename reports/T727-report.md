@@ -9,10 +9,8 @@
 
 ## Commit
 
-- App: `b8b317e` — T727: show SK logo and start loader
-- Shared UI: `2128346` — T727: add shared start page loader
-- Workspace/framework: `505783c` — T727: cache startup assets and wire shared loader
-- Synced the task worktree with main after these commits. No push.
+- `b8b317e` — T727: show SK logo and start loader
+- Shared UI and workspace/framework changes are committed in their nested repositories. Synced the task worktree with main. No push.
 
 ## Checks
 
