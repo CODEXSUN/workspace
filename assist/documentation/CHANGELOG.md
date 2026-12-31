@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.14
+Current version: 2.0.15
 
-Release tag: v-2.0.14
+Release tag: v-2.0.15
 
-Changelog label: v 2.0.14
+Changelog label: v 2.0.15
 
-Reference: #2.0.14
+Reference: #2.0.15
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,21 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.15
+
+### [v 2.0.15] 2026-12-31 10:59 am - Reliable startup snapshots and generated loading pages
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.15.
+- Serve startup HTML and its entry assets from the same snapshot, including root, direct index and SPA page requests.
+- Generated apps use the shared first-paint loader plugin and timed retry state.
+- Verified a second consumer: Digiter API/web typechecks, production build and four desktop/mobile/theme login and refresh checks passed.
 
 ## v-2.0.14
 

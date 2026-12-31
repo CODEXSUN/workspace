@@ -57,7 +57,7 @@ export async function createApp({
   if (webDist && existsSync(webDist)) {
     // Read index.html and the entry assets at startup so a cold first request does not hit the disk.
     const startFiles = readStartFiles(webDist);
-    // wildcard: files are looked up per request, so a web rebuild needs no server restart.
+    // Non-entry files are looked up per request; startup HTML/assets stay paired.
     await app.register(fastifyStatic, {
       root: webDist,
       // Hashed build files never change: cache them for a year. index.html is always re-checked,
@@ -71,7 +71,14 @@ export async function createApp({
       },
     });
     for (const [path, body] of startFiles) {
-      if (path === "/index.html") continue;
+      if (path === "/index.html") {
+        for (const route of ["/", "/index.html"]) {
+          app.get(route, { schema: { hide: true } }, async (_request, reply) =>
+            reply.header("cache-control", "no-cache").type("text/html; charset=utf-8").send(body),
+          );
+        }
+        continue;
+      }
       app.get(path, { schema: { hide: true } }, async (_request, reply) =>
         reply.header("cache-control", "public, max-age=31536000, immutable").type(startAssetType(path)).send(body),
       );

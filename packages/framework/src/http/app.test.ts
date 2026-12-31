@@ -29,6 +29,14 @@ test("createApp serves startup HTML and entry assets from its startup snapshot",
     assert.match(page.body, /index-abc\.css/);
     assert.doesNotMatch(page.body, /new index/);
 
+    for (const url of ["/", "/index.html"]) {
+      const direct = await app.inject({ method: "GET", url });
+      assert.equal(direct.statusCode, 200);
+      assert.match(direct.headers["cache-control"] ?? "", /no-cache/);
+      assert.match(direct.body, /index-abc\.css/);
+      assert.doesNotMatch(direct.body, /new index/);
+    }
+
     const css = await app.inject({ method: "GET", url: "/assets/index-abc.css" });
     assert.equal(css.statusCode, 200);
     assert.equal(css.headers["cache-control"], "public, max-age=31536000, immutable");
