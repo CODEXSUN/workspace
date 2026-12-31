@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { auditDatabaseReleaseHistory, bumpNextVersion, bumpPatch, changedFilesSinceRelease, describeBump, findWorkspacePackageFiles } from "./version-bump.mjs";
+import { auditDatabaseReleaseHistory, bumpNextVersion, bumpPatch, changedFilesSinceRelease, describeBump, findWorkspacePackageFiles, lastReleaseCommit } from "./version-bump.mjs";
 import { checkVersions } from "./check-versions.mjs";
 
 function historyFixture({ withModuleRegistry = true, unmarkedInitial = false, initialDatabase = false } = {}) {
@@ -64,6 +64,24 @@ function followupRelease(fixture, { addMigration = false, databaseUpdate = false
   git("add", "-A");
   git("commit", "-qm", "#6 - Follow-up release");
 }
+
+test("uses the fetched origin release when the local main ref is stale", () => {
+  const fixture = historyFixture();
+  try {
+    fixture.put("packages/framework/src/database/columns.ts", "export const timestampColumn = true;\n");
+    fixture.put("package.json", JSON.stringify({ name: "logic3s-fixture", version: "1.0.4" }));
+    fixture.put("assist/documentation/CHANGELOG.md", fixture.changelog("1.0.4", "4", "Column mapping helpers", ["Add timestamp column mapping."]));
+    fixture.git("add", "-A");
+    fixture.git("commit", "-qm", "#4 - Column mapping helpers");
+    fixture.git("update-ref", "refs/remotes/origin/main", "HEAD");
+
+    const upstreamRelease = execFileSync("git", ["rev-parse", "HEAD"], { cwd: fixture.root, encoding: "utf8" }).trim();
+    assert.equal(lastReleaseCommit(fixture.root), upstreamRelease);
+    assert.deepEqual(auditDatabaseReleaseHistory(fixture.root).failures, []);
+  } finally {
+    rmSync(fixture.root, { recursive: true, force: true });
+  }
+});
 
 test("bump aligns inherited Cargo versions and local lock entries without changing registry crates", () => {
   const root = mkdtempSync(resolve(tmpdir(), "release-cargo-lock-"));
