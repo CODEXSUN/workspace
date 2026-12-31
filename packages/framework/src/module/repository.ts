@@ -119,10 +119,67 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
     if (this.firmId !== undefined) rows = rows.where("firm_id", "=", this.firmId);
     if (query.active === "active") rows = rows.where("is_active", "=", true);
     if (query.active === "inactive") rows = rows.where("is_active", "=", false);
-    if (search && this.searchable.length)
-      rows = rows.where((eb) =>
-        eb.or(this.searchable.map((column) => eb(column, "like", `%${search}%`))),
-      );
+    const filters = Object.entries(query.filters ?? {}).filter(
+      ([field, value]) =>
+        value !== "" &&
+        (field === "is_active" ||
+          this.searchable.includes(field) ||
+          (field === "state_id" && (this.table === "city" || this.table === "pincode"))),
+    );
+    if ((search && this.searchable.length) || filters.length)
+      rows = rows.where((eb) => {
+        const conditions = [];
+        if (search && this.searchable.length)
+          conditions.push(
+            eb.or(
+              this.searchable.map((column) =>
+                eb(column, "like", `%${search.replace(/[\\%_]/gu, "\\$&")}%`),
+              ),
+            ),
+          );
+        for (const [field, value] of filters) {
+          if (field === "is_active") {
+            conditions.push(eb(field, "=", value === "true" || value === "1"));
+          } else if (field === "state_id" && this.table === "city") {
+            conditions.push(
+              eb(
+                "district_id",
+                "in",
+                this.db
+                  .selectFrom("district")
+                  .select("uuid")
+                  .where("state_id", "=", value)
+                  .where("deleted_at", "is", null),
+              ),
+            );
+          } else if (field === "state_id" && this.table === "pincode") {
+            conditions.push(
+              eb(
+                "city_id",
+                "in",
+                this.db
+                  .selectFrom("city")
+                  .select("uuid")
+                  .where(
+                    "district_id",
+                    "in",
+                    this.db
+                      .selectFrom("district")
+                      .select("uuid")
+                      .where("state_id", "=", value)
+                      .where("deleted_at", "is", null),
+                  )
+                  .where("deleted_at", "is", null),
+              ),
+            );
+          } else if (field.endsWith("_id")) conditions.push(eb(field, "=", value));
+          else conditions.push(eb(field, "like", `%${value.replace(/[\\%_]/gu, "\\$&")}%`));
+        }
+        const matching = eb.and(conditions);
+        return query.reserved_default && query.active !== "inactive"
+          ? eb.or([eb("uuid", "=", "default1"), matching])
+          : matching;
+      });
     return rows;
   }
 
@@ -146,14 +203,38 @@ export class Repository<T extends BaseRecord> implements IRepository<T> {
 
     const rows = this.filtered(query);
 
-    const sortable = new Set([...this.searchable, "created_at", "updated_at", "is_active"]);
+    const sortable = new Set([
+      ...this.searchable,
+      ...(this.table === "city" || this.table === "pincode" ? ["state_id"] : []),
+      "created_at",
+      "updated_at",
+      "is_active",
+    ]);
     const sort = query.sort && sortable.has(query.sort) ? query.sort : "id";
     const [{ total }] = (await rows.select(sql<number>`count(*)`.as("total")).execute()) as Array<{
       total: number;
     }>;
-    const items = await rows
-      .selectAll()
-      .orderBy(sort, query.order === "asc" ? "asc" : "desc")
+    let itemsQuery = rows.selectAll();
+    if (query.reserved_default && page === 1 && query.active !== "inactive")
+      itemsQuery = itemsQuery.orderBy(
+        sql`CASE WHEN uuid = 'default1' THEN 0 ELSE 1 END`,
+        "asc",
+      );
+    const direction = query.order === "asc" ? "asc" : "desc";
+    if (query.numeric_sort && sort === "name")
+      itemsQuery = itemsQuery.orderBy(sql`CAST(name AS UNSIGNED)`, direction);
+    else if (sort === "state_id" && this.table === "city")
+      itemsQuery = itemsQuery.orderBy(
+        sql`(SELECT s.name FROM district d JOIN state s ON s.uuid = d.state_id WHERE d.uuid = city.district_id LIMIT 1)`,
+        direction,
+      );
+    else if (sort === "state_id" && this.table === "pincode")
+      itemsQuery = itemsQuery.orderBy(
+        sql`(SELECT s.name FROM city c JOIN district d ON d.uuid = c.district_id JOIN state s ON s.uuid = d.state_id WHERE c.uuid = pincode.city_id LIMIT 1)`,
+        direction,
+      );
+    else itemsQuery = itemsQuery.orderBy(sort, direction);
+    const items = await itemsQuery
       .limit(perPage)
       .offset((page - 1) * perPage)
       .execute();

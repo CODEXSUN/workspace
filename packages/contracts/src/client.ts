@@ -57,8 +57,12 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 
 const toQuery = (query: ListQuery) => {
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query))
+  for (const [key, value] of Object.entries(query)) {
+    if (key === "filters") continue;
     if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  for (const [key, value] of Object.entries(query.filters ?? {}))
+    if (value !== "") params.set(`filter_${key}`, value);
   const text = params.toString();
   return text ? `?${text}` : "";
 };
