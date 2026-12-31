@@ -19,4 +19,4 @@ minimumReleaseAgeExclude:
   - lucide-react@1.95.0
 permissions:
   '@tanstack/react-router':
-    skills: true
+    skills: false
