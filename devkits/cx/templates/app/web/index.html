@@ -15,13 +15,18 @@
       [data-global-loader-bootstrap] .dark-logo, :root.dark [data-global-loader-bootstrap] .light-logo { display: none; }
       :root.dark [data-global-loader-bootstrap] .dark-logo { display: block; }
       [data-global-loader-bootstrap] i { width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; color: #64748b; animation: cx-spin .8s linear infinite; }
+      [data-global-loader-bootstrap] [hidden] { display: none !important; }
+      [data-global-loader-bootstrap] [data-start-error] { margin: 0; font: 600 1rem/1.5 system-ui, sans-serif; }
+      [data-global-loader-bootstrap] [data-start-retry] { border: 1px solid currentColor; border-radius: .5rem; padding: .5rem 1rem; background: transparent; color: inherit; font: 600 .875rem/1.25 system-ui, sans-serif; cursor: pointer; }
       @keyframes cx-spin { to { transform: rotate(360deg); } }
       @media (prefers-reduced-motion: reduce) { [data-global-loader-bootstrap] i { animation: none; } }
     </style>
   </head>
   <body>
     <div data-global-loader-bootstrap role="status" aria-label="Loading">
-      <div><img class="light-logo" src="/logo/logo.svg" alt="" /><img class="dark-logo" src="/logo/logo-dark.svg" alt="" /><i></i></div>
+      <div><img class="light-logo" src="/logo/logo.svg" alt="" /><img class="dark-logo" src="/logo/logo-dark.svg" alt="" /><i data-start-spinner></i></div>
+      <p data-start-error role="alert" hidden>Page did not load</p>
+      <button data-start-retry type="button" hidden>Try again</button>
     </div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>

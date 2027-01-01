@@ -54,7 +54,7 @@ function versionInfo(rootDir) {
 }
 
 export function lastReleaseCommit(rootDir) {
-  for (const ref of ["main", "origin/main", "refs/remotes/origin/main"]) {
+  for (const ref of ["origin/main", "refs/remotes/origin/main", "main"]) {
     let revisions;
     try { revisions = execGit(rootDir, ["log", ref, "--format=%H"]).split(/\r?\n/u).filter(Boolean); }
     catch { continue; /* this checkout may not have that ref */ }

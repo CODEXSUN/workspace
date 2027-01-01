@@ -68,6 +68,12 @@ export const column = {
     optional ? undefined : required,
     unique ? { unique: true } : undefined,
   ],
+  /** UTC date and time, stored like the common audit timestamps. */
+  timestamp: (name: string, optional = false): ColumnSpec => [
+    name,
+    "timestamp",
+    optional ? undefined : required,
+  ],
   /** Long text, optional. */
   longText: (name: string, _optional = true, unique = false): ColumnSpec => [
     name,

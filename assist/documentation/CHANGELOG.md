@@ -2,13 +2,13 @@
 
 ## Version State
 
-Current version: 2.0.13
+Current version: 2.0.17
 
-Release tag: v-2.0.13
+Release tag: v-2.0.17
 
-Changelog label: v 2.0.13
+Changelog label: v 2.0.17
 
-Reference: #2.0.13
+Reference: #2.0.17
 
 This changelog starts fresh for the CODEXSUN UI foundation. Earlier copied application history is not part of this workspace.
 
@@ -21,6 +21,63 @@ Records schema, migration, seed, tenant provisioning, and data compatibility cha
 #### App Codebase Changes
 
 Records UI, API, service logic, tooling, packaging, and documentation changes.
+
+## v-2.0.17
+
+### [v 2.0.17] 2026-12-31 5:35 pm - Secure role sessions across tabs
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.17.
+- Generated apps route sign-ins only to the signed-in role's own desk or the existing authenticated print route.
+- Cross-tab sign-out and account changes clear stale client data before opening the new role desk; unsaved forms can stop a sign-out before the server session is ended.
+- Added tests for fresh private session cookies and exact hashed-session logout revocation; no auth rights, cookie settings or session lifetime changed.
+- Release checks now prefer the fetched remote release baseline when the local main branch is stale.
+
+## v-2.0.16
+
+### [v 2.0.16] 2026-12-31 4:45 pm - Date and time field
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Contracts have field.dateTime (exact UTC date and time); the framework has column.timestamp for new tables and columns.
+
+## v-2.0.15
+
+### [v 2.0.15] 2026-12-31 10:59 am - Reliable startup snapshots and generated loading pages
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.15.
+- Serve startup HTML and its entry assets from the same snapshot, including root, direct index and SPA page requests.
+- Generated apps use the shared first-paint loader plugin and timed retry state.
+- Verified a second consumer: Digiter API/web typechecks, production build and four desktop/mobile/theme login and refresh checks passed.
+
+## v-2.0.14
+
+### [v 2.0.14] 2026-12-31 8:04 am - Location server paging and generated menu icons
+
+#### Database Changes
+
+- Database update: No.
+
+#### App Codebase Changes
+
+- Bumped all repository packages to 2.0.14.
+- Apply Location column filters and numeric sorting on the server, with consistent reserved-default ordering and stable paging ties (T714).
+- Generate unique Location and other page icons instead of reusing the same menu icon.
 
 ## v-2.0.13
 

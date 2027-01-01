@@ -9,7 +9,7 @@ export function useAppSignOut() {
   const navigate = useNavigate();
   return async () => {
     try {
-      await auth.signOut();
+      if (!(await auth.signOut())) return;
       queryClient.clear();
       await navigate({ to: "/login" as never, replace: true });
     } catch (cause) {

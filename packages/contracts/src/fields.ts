@@ -104,6 +104,15 @@ export const field = {
         const parsed = new Date(`${value}T00:00:00.000Z`);
         return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
       }, "Use a real date"),
+  /** UTC date and time stored as YYYY-MM-DD HH:mm:ss. */
+  dateTime: () =>
+    z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/u, "Use a UTC date and time")
+      .refine((value) => {
+        const parsed = new Date(`${value.replace(" ", "T")}Z`);
+        return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 19).replace("T", " ") === value;
+      }, "Use a real date and time"),
   /** Long text, optional. */
   longText: (max = 5000) => z.string().max(max).default(""),
   /** One of a fixed list (keep the list as a const in the contract and reuse it). */

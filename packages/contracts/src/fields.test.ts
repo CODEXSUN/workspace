@@ -64,6 +64,15 @@ test("optional fields accept missing, blank and null values as null", () => {
   assert.equal(field.optional(field.date()).safeParse("2027-02-30").success, false);
 });
 
+test("date-time fields accept exact UTC timestamps only", () => {
+  const dateTime = field.dateTime();
+  assert.equal(dateTime.parse("2027-01-31 18:30:00"), "2027-01-31 18:30:00");
+  for (const value of ["2027-02-30 18:30:00", "2027-01-31T18:30:00Z", "2027-01-31 25:30:00"]) {
+    assert.equal(dateTime.safeParse(value).success, false);
+  }
+  assert.equal(field.optional(dateTime).parse(""), null);
+});
+
 test("numbers require a value and accept numeric text without coercing blanks or booleans", () => {
   const number = field.number();
   for (const value of ["", "  ", null, undefined]) {

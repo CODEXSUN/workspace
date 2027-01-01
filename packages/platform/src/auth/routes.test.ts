@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { createApp, hashPassword, loadEnv, type Database } from "@codexsun/framework";
+import { createApp, type Database, hashPassword, loadEnv } from "@codexsun/framework";
 import { LoginFailureLimiter } from "./login-protection.ts";
 import { registerAuth } from "./routes.ts";
 
@@ -16,7 +17,11 @@ const testUser = {
   is_active: 1,
 };
 
-function authDatabase(users: Array<typeof testUser>, inserted: unknown[] = []) {
+function authDatabase(
+  users: Array<typeof testUser>,
+  inserted: unknown[] = [],
+  deleted: unknown[] = [],
+) {
   return {
     selectFrom(table: string) {
       let email = "";
@@ -46,6 +51,19 @@ function authDatabase(users: Array<typeof testUser>, inserted: unknown[] = []) {
         },
       };
     },
+    deleteFrom(table: string) {
+      let tokenHash = "";
+      const query = {
+        where: (_column: string, _operator: string, value: unknown) => {
+          tokenHash = String(value);
+          return query;
+        },
+        execute: async () => {
+          deleted.push({ table, tokenHash });
+        },
+      };
+      return query;
+    },
   } as unknown as Database;
 }
 
@@ -71,15 +89,52 @@ async function authApp(options: {
   });
   const app = await createApp({ env, name: "Login test", version: "test" });
   const inserted: unknown[] = [];
-  await registerAuth(app, authDatabase(options.users ?? [testUser], inserted), {
+  const deleted: unknown[] = [];
+  await registerAuth(app, authDatabase(options.users ?? [testUser], inserted, deleted), {
     secure: false,
     limiter: new LoginFailureLimiter({ now: options.now }),
     passwordVerifier: options.verify,
     trustedProxies: options.remoteProxies,
   });
   await app.ready();
-  return { app, inserted };
+  return { app, inserted, deleted };
 }
+
+test("each sign-in gets a fresh private cookie and logout revokes the matching hashed session", async () => {
+  const { app, inserted, deleted } = await authApp({
+    now: () => 1_000,
+    verify: async (password, hash) => password === "correct" && hash === testUser.password_hash,
+  });
+  try {
+    const first = await request(app, knownEmail, "correct");
+    const second = await request(app, knownEmail, "correct");
+    const firstHeader = String(first.headers["set-cookie"]);
+    const secondHeader = String(second.headers["set-cookie"]);
+    const firstToken = firstHeader.match(/^cx_session=([^;]+)/u)?.[1];
+    const secondToken = secondHeader.match(/^cx_session=([^;]+)/u)?.[1];
+    assert.ok(firstToken && secondToken);
+    assert.notEqual(firstToken, secondToken);
+    assert.match(firstHeader, /HttpOnly/iu);
+    assert.match(firstHeader, /SameSite=Lax/iu);
+    assert.equal(inserted.length, 2);
+    assert.notEqual((inserted[0] as { token_hash: string }).token_hash, firstToken);
+
+    const logout = await app.inject({
+      method: "POST",
+      url: "/api/auth/logout",
+      headers: { cookie: `cx_session=${firstToken}` },
+    });
+    assert.equal(logout.statusCode, 200);
+    assert.deepEqual(deleted, [
+      {
+        table: "cx_sessions",
+        tokenHash: createHash("sha256").update(firstToken).digest("hex"),
+      },
+    ]);
+  } finally {
+    await app.close();
+  }
+});
 
 function request(
   app: Awaited<ReturnType<typeof authApp>>["app"],
@@ -170,12 +225,7 @@ test("thirty wrong logins from one caller address trigger its limit", async () =
       );
       assert.equal(response.statusCode, 401);
     }
-    const thirtieth = await request(
-      app,
-      "another-unknown@example.test",
-      "wrong",
-      "198.51.100.40",
-    );
+    const thirtieth = await request(app, "another-unknown@example.test", "wrong", "198.51.100.40");
     assert.equal(thirtieth.statusCode, 429);
     assert.equal(thirtieth.headers["retry-after"], "900");
   } finally {
@@ -188,14 +238,20 @@ test("a correct password completing during the fifth failure is refused", async 
   let releaseCorrect = () => {};
   let signalWrong = () => {};
   let signalCorrect = () => {};
-  const wrongStarted = new Promise<void>((resolve) => { signalWrong = resolve; });
-  const correctStarted = new Promise<void>((resolve) => { signalCorrect = resolve; });
+  const wrongStarted = new Promise<void>((resolve) => {
+    signalWrong = resolve;
+  });
+  const correctStarted = new Promise<void>((resolve) => {
+    signalCorrect = resolve;
+  });
   const { app } = await authApp({
     now: () => 40_000,
     verify: async (password, hash) => {
       if (password === "wrong-in-flight") {
         signalWrong();
-        return new Promise<boolean>((resolve) => { releaseWrong = () => resolve(false); });
+        return new Promise<boolean>((resolve) => {
+          releaseWrong = () => resolve(false);
+        });
       }
       if (password === "correct-in-flight") {
         signalCorrect();

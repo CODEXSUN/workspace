@@ -65,7 +65,7 @@ export function DeskShell({ desk, path }: { desk: DeskConfig; path: string }) {
 
   return (
     <MainLayout
-      applicationName={desk.title}
+      applicationName={desk.key === "user" ? `${desk.title} · User desk` : desk.title}
       companyBrand={{ name: brand.name, logoSrc: brand.logoSrc, logoDarkSrc: brand.logoDarkSrc }}
       appItems={[]}
       homeHref={desk.base || "/"}

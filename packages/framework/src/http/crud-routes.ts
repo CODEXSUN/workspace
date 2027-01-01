@@ -27,7 +27,35 @@ const ListQuerySchema = z.object({
   order: z.enum(["asc", "desc"]).optional(),
   active: z.enum(["all", "active", "inactive"]).optional(),
   cursor: z.string().max(64).optional(),
-});
+}).catchall(z.string().max(200));
+
+function listQueryOf(input: unknown) {
+  const {
+    page,
+    per_page,
+    search,
+    sort,
+    order,
+    active,
+    cursor,
+    ...extra
+  } = ListQuerySchema.parse(input);
+  const filters = Object.fromEntries(
+    Object.entries(extra)
+      .filter(([key, value]) => key.startsWith("filter_") && value.trim())
+      .map(([key, value]) => [key.slice("filter_".length), value]),
+  );
+  return {
+    page,
+    per_page,
+    search,
+    sort,
+    order,
+    active,
+    cursor,
+    ...(Object.keys(filters).length ? { filters } : {}),
+  };
+}
 const RestoreBody = z.object({ version: z.string().max(8).optional() }).default({});
 
 const uuidOf = (request: FastifyRequest) => (request.params as { uuid: string }).uuid;
@@ -66,7 +94,7 @@ export function registerCrudRoutes(
 
   // ?cursor=first (then next_cursor) switches to cursor paging for very large tables: no count, same speed on every page.
   app.get(path, { preHandler: can("view"), ...doc(`List ${tag}`) }, async (request) => {
-    const query = ListQuerySchema.parse(request.query);
+    const query = listQueryOf(request.query);
     const actor = actorOf(request);
     return query.cursor ? service.scroll(query, actor) : service.list(query, actor);
   });
@@ -76,7 +104,7 @@ export function registerCrudRoutes(
       `${path}/export`,
       { preHandler: can("export"), ...doc(`Export ${tag} as CSV`) },
       async (request, reply) => {
-        const query = ListQuerySchema.parse(request.query);
+        const query = listQueryOf(request.query);
         const actor = actorOf(request);
         const fields = Object.keys(schema.shape);
         const csvCell = (value: unknown) => {

@@ -1,6 +1,6 @@
 {
   "name": "@codexsun/platform",
-  "version": "2.0.13",
+  "version": "2.0.17",
   "private": true,
   "type": "module",
   "description": "Platform services for every codexsun app: users, sessions and sign-in (tenancy later).",

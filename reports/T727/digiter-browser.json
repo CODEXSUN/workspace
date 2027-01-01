@@ -1,0 +1,34 @@
+[
+  {
+    "width": 1440,
+    "theme": "light",
+    "login": true,
+    "reload": true,
+    "overflow": false,
+    "pageErrors": 0
+  },
+  {
+    "width": 1440,
+    "theme": "dark",
+    "login": true,
+    "reload": true,
+    "overflow": false,
+    "pageErrors": 0
+  },
+  {
+    "width": 375,
+    "theme": "light",
+    "login": true,
+    "reload": true,
+    "overflow": false,
+    "pageErrors": 0
+  },
+  {
+    "width": 375,
+    "theme": "dark",
+    "login": true,
+    "reload": true,
+    "overflow": false,
+    "pageErrors": 0
+  }
+]
